@@ -1,0 +1,188 @@
+using CloudFri.Api.Data;
+using CloudFri.Api.Entities;
+using Microsoft.EntityFrameworkCore;
+
+namespace CloudFri.Api.Services;
+
+/// <summary>合同业务：台账、详情聚合、附件存储与项目关联。删除合同时若名下有开票/收款记录则禁删，避免收款记录悬空（修复）。</summary>
+public class ContractService
+{
+    private readonly AppDbContext _db;
+    private readonly FileStorage _storage;
+    public ContractService(AppDbContext db, FileStorage storage) { _db = db; _storage = storage; }
+
+    public record ContractReq(string No, string Name, string Type, string? PartyA,
+        decimal? Amount, string? AmountNote, DateOnly? SignDate, string? Status);
+    public record LinkReq(int ProjectId, bool IsPrimary);
+
+    public async Task<object> ListAsync(string? q = null, string? type = null)
+    {
+        var query = _db.Contracts.AsQueryable();
+        if (!string.IsNullOrWhiteSpace(q))
+            query = query.Where(x => x.Name.Contains(q) || x.No.Contains(q) || (x.PartyA != null && x.PartyA.Contains(q)));
+        if (!string.IsNullOrEmpty(type)) query = query.Where(x => x.Type == type);
+
+        return await query.OrderByDescending(x => x.SignDate).ThenByDescending(x => x.Id)
+            .Select(c => new
+            {
+                c.Id, c.No, c.Name, c.Type, c.PartyA, c.Amount, c.AmountNote, c.SignDate, c.Status, c.CreatedBy, c.CreatedAt,
+                FileCount = _db.ContractFiles.Count(f => f.ContractId == c.Id),
+                ProjectCount = _db.ProjectContracts.Count(pc => pc.ContractId == c.Id),
+                Projects = _db.ProjectContracts.Where(pc => pc.ContractId == c.Id)
+                    .Join(_db.Projects, pc => pc.ProjectId, p => p.Id, (pc, p) => p.Name).ToList()
+            }).ToListAsync();
+    }
+
+    /// <summary>合同详情：基本信息 + 附件 + 全部关联项目 + 该合同名下的收款；不存在返回 null。</summary>
+    public async Task<object?> DetailAsync(int id)
+    {
+        var c = await _db.Contracts.FindAsync(id);
+        if (c == null) return null;
+
+        var files = await _db.ContractFiles.Where(f => f.ContractId == id)
+            .OrderByDescending(f => f.UploadedAt)
+            .Select(f => new { f.Id, f.FileName, f.SizeBytes, f.UploadedBy, f.UploadedAt }).ToListAsync();
+
+        var projects = await (from pc in _db.ProjectContracts
+                              join p in _db.Projects on pc.ProjectId equals p.Id
+                              where pc.ContractId == id
+                              orderby pc.IsPrimary descending
+                              select new
+                              {
+                                  p.Id, p.Code, p.Name, p.Client, p.BizType, p.Status, p.Fee,
+                                  pc.IsPrimary,
+                                  ReceivedTotal = _db.Receipts.Where(r => r.ProjectId == p.Id && r.IsReceived).Sum(r => (decimal?)r.Amount) ?? 0,
+                                  ContractReceived = _db.Receipts.Where(r => r.ProjectId == p.Id && r.ContractId == id && r.IsReceived).Sum(r => (decimal?)r.Amount) ?? 0,
+                                  ContractInvoiced = _db.Receipts.Where(r => r.ProjectId == p.Id && r.ContractId == id).Sum(r => (decimal?)r.Amount) ?? 0
+                              }).ToListAsync();
+
+        var receipts = await (from r in _db.Receipts
+                              join p in _db.Projects on r.ProjectId equals p.Id
+                              where r.ContractId == id
+                              orderby r.Date
+                              select new { r.Id, r.ProjectId, ProjectCode = p.Code, ProjectName = p.Name, r.Date, r.Amount, r.Method, r.Handler, r.Note, r.InvoiceNo, r.IsReceived, r.ReceivedDate }).ToListAsync();
+
+        return new
+        {
+            Contract = new { c.Id, c.No, c.Name, c.Type, c.PartyA, c.Amount, c.AmountNote, c.SignDate, c.Status, c.CreatedAt, c.CreatedBy },
+            Files = files,
+            Projects = projects,
+            Receipts = receipts,
+            ReceivedTotal = receipts.Where(r => r.IsReceived).Sum(r => r.Amount),
+            InvoicedTotal = receipts.Sum(r => r.Amount)
+        };
+    }
+
+    /// <summary>新建合同：编号已存在时返回错误信息。</summary>
+    public async Task<(Contract? Contract, string? Error)> CreateAsync(ContractReq req, string createdBy)
+    {
+        if (await _db.Contracts.AnyAsync(x => x.No == req.No))
+            return (null, "合同编号已存在");
+        var c = new Contract
+        {
+            No = req.No, Name = req.Name, Type = req.Type, PartyA = req.PartyA,
+            Amount = req.Amount, AmountNote = req.AmountNote, SignDate = req.SignDate, Status = req.Status,
+            CreatedBy = createdBy
+        };
+        _db.Contracts.Add(c);
+        await _db.SaveChangesAsync();
+        return (c, null);
+    }
+
+    /// <summary>更新合同：不存在返回 null。</summary>
+    public async Task<Contract?> UpdateAsync(int id, ContractReq req)
+    {
+        var c = await _db.Contracts.FindAsync(id);
+        if (c == null) return null;
+        c.No = req.No; c.Name = req.Name; c.Type = req.Type; c.PartyA = req.PartyA;
+        c.Amount = req.Amount; c.AmountNote = req.AmountNote; c.SignDate = req.SignDate; c.Status = req.Status;
+        await _db.SaveChangesAsync();
+        return c;
+    }
+
+    /// <summary>
+    /// 删除合同：不存在返回 (null, null)；名下已有开票/收款记录时禁删并返回提示（修复：原先直接删，
+    /// 收款记录的 ContractId 悬空成孤儿）。附件物理文件随删。
+    /// </summary>
+    public async Task<(Contract? Contract, string? Error)> DeleteAsync(int id)
+    {
+        var c = await _db.Contracts.FindAsync(id);
+        if (c == null) return (null, null);
+        var receiptCount = await _db.Receipts.CountAsync(x => x.ContractId == id);
+        if (receiptCount > 0)
+            return (null, $"该合同名下有 {receiptCount} 条开票/收款记录，不能删除；请先删除这些记录或改挂到其他合同");
+        var files = await _db.ContractFiles.Where(x => x.ContractId == id).ToListAsync();
+        foreach (var f in files) FileStorage.TryDeletePhysical(f.StoredPath);
+        _db.ContractFiles.RemoveRange(files);
+        _db.ProjectContracts.RemoveRange(_db.ProjectContracts.Where(x => x.ContractId == id));
+        _db.Contracts.Remove(c);
+        await _db.SaveChangesAsync();
+        return (c, null);
+    }
+
+    // ---------- 合同文件（扫描件/电子版） ----------
+
+    public async Task<object> FilesAsync(int id)
+    {
+        return await _db.ContractFiles.Where(f => f.ContractId == id)
+            .OrderByDescending(f => f.UploadedAt)
+            .Select(f => new { f.Id, f.FileName, f.SizeBytes, f.UploadedBy, f.UploadedAt }).ToListAsync();
+    }
+
+    /// <summary>保存合同附件到存储区并落库：合同不存在返回 null。</summary>
+    public async Task<ContractFile?> SaveFileAsync(int id, string fileName, Stream content, long size, string uploadedBy)
+    {
+        if (!await _db.Contracts.AnyAsync(x => x.Id == id)) return null;
+        var dir = Path.Combine(_storage.Root, "contracts", id.ToString());
+        Directory.CreateDirectory(dir);
+        var stored = Path.Combine(dir, Guid.NewGuid().ToString("N") + Path.GetExtension(fileName));
+        using (var fs = File.Create(stored)) await content.CopyToAsync(fs);
+        var cf = new ContractFile
+        {
+            ContractId = id, FileName = fileName, StoredPath = stored,
+            SizeBytes = size, UploadedBy = uploadedBy
+        };
+        _db.ContractFiles.Add(cf);
+        await _db.SaveChangesAsync();
+        return cf;
+    }
+
+    /// <summary>取附件记录（供下载）：不存在返回 null。</summary>
+    public async Task<ContractFile?> GetFileAsync(int id, int fileId)
+        => await _db.ContractFiles.FirstOrDefaultAsync(x => x.Id == fileId && x.ContractId == id);
+
+    /// <summary>删除附件（记录 + 物理文件）：不存在返回 null。</summary>
+    public async Task<ContractFile?> DeleteFileAsync(int id, int fileId)
+    {
+        var f = await GetFileAsync(id, fileId);
+        if (f == null) return null;
+        FileStorage.TryDeletePhysical(f.StoredPath);
+        _db.ContractFiles.Remove(f);
+        await _db.SaveChangesAsync();
+        return f;
+    }
+
+    // ---------- 项目关联 ----------
+
+    /// <summary>关联项目：合同或项目不存在返回 (false, null, true)；已关联返回错误信息。</summary>
+    public async Task<(bool Linked, string? Error, bool Missing)> LinkAsync(int id, LinkReq req)
+    {
+        if (!await _db.Contracts.AnyAsync(x => x.Id == id)) return (false, null, true);
+        if (!await _db.Projects.AnyAsync(x => x.Id == req.ProjectId)) return (false, null, true);
+        if (await _db.ProjectContracts.AnyAsync(x => x.ContractId == id && x.ProjectId == req.ProjectId))
+            return (false, "已关联该项目", false);
+        _db.ProjectContracts.Add(new ProjectContract { ContractId = id, ProjectId = req.ProjectId, IsPrimary = req.IsPrimary });
+        await _db.SaveChangesAsync();
+        return (true, null, false);
+    }
+
+    /// <summary>取消关联：不存在返回 false。</summary>
+    public async Task<bool> UnlinkAsync(int id, int projectId)
+    {
+        var pc = await _db.ProjectContracts.FirstOrDefaultAsync(x => x.ContractId == id && x.ProjectId == projectId);
+        if (pc == null) return false;
+        _db.ProjectContracts.Remove(pc);
+        await _db.SaveChangesAsync();
+        return true;
+    }
+}
