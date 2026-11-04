@@ -31,6 +31,10 @@ builder.Services.AddAuthorization();
 
 builder.Services.AddScoped<FormService>();
 builder.Services.AddScoped<StatsService>();
+builder.Services.AddScoped<MemberService>();
+builder.Services.AddScoped<DictService>();
+builder.Services.AddScoped<UserService>();
+builder.Services.AddScoped<AuthService>();
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 builder.Services.AddCors(opt => opt.AddPolicy("dev", p => p.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
