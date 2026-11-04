@@ -26,6 +26,7 @@ public class FeeService
         {
             FeeTotal = all.Sum(x => x.Fee),
             ReceivedTotal = all.Sum(x => x.Received),
+            InvoicedTotal = all.Sum(x => x.Invoiced),
             ProjectCount = all.Count
         };
         var rows = all.Skip((page - 1) * pageSize).Take(pageSize).ToList();

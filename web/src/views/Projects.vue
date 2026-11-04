@@ -1,8 +1,8 @@
 <script setup>
-import { ref, computed, onMounted, h } from 'vue'
+import { ref, computed, onMounted, watch, h } from 'vue'
 import { useRouter } from 'vue-router'
 import { NTag, NButton, useMessage, useDialog } from 'naive-ui'
-import api, { errMsg } from '../api'
+import api, { errMsg, getAll } from '../api'
 import { fmt, priceOf, statusType, todayStr, thUnit, nameCell } from '../utils'
 import { useDicts } from '../stores/dicts'
 import TableTools from '../components/TableTools.vue'
@@ -32,30 +32,33 @@ const dicts = useDicts()
 const BIZ_TYPES = computed(() => dicts.names('BizType'))
 const STATUSES = computed(() => dicts.names('ProjectStatus'))
 
-async function load() {
+function filterParams() {
+  const params = {}
+  if (q.value) params.q = q.value
+  if (status.value) params.status = status.value
+  if (bizType.value) params.bizType = bizType.value
+  if (ownerId.value) params.ownerId = ownerId.value
+  if (year.value !== '') params.year = year.value
+  return params
+}
+// 服务端分页：rows 只存当前页，合计由接口按筛选全量返回（sums），导出走 fetchAll 拉全量
+const total = ref(0)
+const sums = ref({ n: 0, price: 0, fee: 0, received: 0 })
+async function load(resetPage = true) {
   loading.value = true
-  pager.reset()
+  if (resetPage !== false) pager.reset()
   try {
-    const params = {}
-    if (q.value) params.q = q.value
-    if (status.value) params.status = status.value
-    if (bizType.value) params.bizType = bizType.value
-    if (ownerId.value) params.ownerId = ownerId.value
-    if (year.value !== '') params.year = year.value
-    const { data } = await api.get('/projects', { params })
-    rows.value = data
+    const { data } = await api.get('/projects', { params: { ...filterParams(), page: pager.page.value, pageSize: pager.pageSize.value } })
+    rows.value = data.rows
+    total.value = data.total
+    sums.value = { n: data.sums.count, price: data.sums.price, fee: data.sums.fee, received: data.sums.received }
   } finally { loading.value = false }
 }
-
-const sums = computed(() => ({
-  n: rows.value.length,
-  price: rows.value.reduce((a, p) => a + (priceOf(p).v || 0), 0),
-  fee: rows.value.reduce((a, p) => a + (p.fee || 0), 0),
-  received: rows.value.reduce((a, p) => a + (p.received || 0), 0)
-}))
+async function fetchAllRows() { return await getAll('/projects', filterParams()) }
 
 const pager = usePager()
-const pagedRows = computed(() => pager.slice(rows.value))
+const pagedRows = computed(() => rows.value)
+watch([pager.page, pager.pageSize], () => load(false))
 
 const ALL_COLUMNS = [
   { title: '编号', key: 'code', width: 118, render: (r) => h('span', { class: 'num faint' }, r.code) },
@@ -127,11 +130,11 @@ onMounted(async () => {
 
     <div class="card" style="padding:6px 10px;position:relative">
       <div style="position:absolute;top:13px;right:14px;z-index:6">
-        <TableTools v-model="visibleKeys" :cols="ALL_COLUMNS" :rows="rows" filename="项目台账" storage-key="projects" />
+        <TableTools v-model="visibleKeys" :cols="ALL_COLUMNS" :rows="rows" :fetch-all="fetchAllRows" filename="项目台账" storage-key="projects" />
       </div>
       <n-data-table table-layout="fixed" :columns="columns" :data="pagedRows" :loading="loading" :bordered="false" :pagination="false"
         :row-props="(row) => ({ style: 'cursor:pointer', onClick: () => router.push('/projects/' + row.id) })" />
-      <Pager v-model:page="pager.page.value" v-model:page-size="pager.pageSize.value" :total="rows.length" />
+      <Pager v-model:page="pager.page.value" v-model:page-size="pager.pageSize.value" :total="total" />
       <div v-if="!loading && !rows.length" class="faint" style="text-align:center;padding:26px">没有符合条件的项目，试试调整筛选或新建登记</div>
     </div>
 

@@ -3,8 +3,8 @@ import { ref, computed, onMounted, h, nextTick } from 'vue'
 import { NButton, NTag } from 'naive-ui'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage, useDialog } from 'naive-ui'
-import api, { errMsg } from '../api'
-import { fmt, fmtSize, avatarFor, cutRate, reviewCutRate, fileKind, todayStr, iconBtn, thUnit } from '../utils'
+import api, { errMsg, getAll } from '../api'
+import { fmt, fmtSize, avatarFor, cutRate, fileKind, todayStr, iconBtn, thUnit } from '../utils'
 import PreviewModal from '../components/PreviewModal.vue'
 import ReceiptEditModal from '../components/ReceiptEditModal.vue'
 import GcfxPanel from '../components/GcfxPanel.vue'
@@ -46,14 +46,14 @@ async function load() {
   d.value = data
 }
 onMounted(async () => {
-  const [m, c] = await Promise.all([api.get('/members'), api.get('/contracts')])
+  const [m, c] = await Promise.all([api.get('/members'), getAll('/contracts').then(rows => ({ data: rows }))])
   members.value = m.data
   allContracts.value = c.data
   await load()
 })
 
 const p = computed(() => d.value?.project)
-const isAudit = computed(() => p.value && (p.value.bizType === '结算审核' || p.value.bizType === '竣工决算'))
+const isAudit = computed(() => p.value && (p.value.bizType === '结算审核'))
 const isProcess = computed(() => p.value && (p.value.bizType === '跟踪审计' || p.value.bizType === '全过程咨询'))
 const isReview = computed(() => p.value && p.value.bizType === '预算评审')
 const contractAmount = computed(() => {
@@ -93,16 +93,15 @@ const amounts = computed(() => {
     { lb: '已收咨询费', vl: fmt(received.value) + ' 万', sb: '累计收款', field: null }
   ]
   if (isReview.value) {
-    const rcr = reviewCutRate(p.value)
     return [
-      { lb: '送审金额', vl: fmt(p.value.reviewSubmitAmount) + ' 万', sb: '委托方送审', field: 'reviewSubmitAmount', num: p.value.reviewSubmitAmount },
-      { lb: '预算金额', vl: fmt(p.value.submitAmount) + ' 万', sb: '编制成果', field: 'submitAmount', num: p.value.submitAmount },
-      { lb: '审减额 / 审减率', vl: (p.value.reviewSubmitAmount != null && p.value.submitAmount != null) ? fmt(p.value.reviewSubmitAmount - p.value.submitAmount) + ' 万' : '—', sb: rcr != null ? '审减率 ' + rcr.toFixed(2) + '%' : '—', field: null },
+      { lb: '送审金额', vl: fmt(p.value.submitAmount) + ' 万', sb: '委托方送审', field: 'submitAmount', num: p.value.submitAmount },
+      { lb: '审定金额', vl: fmt(p.value.approvedAmount) + ' 万', sb: p.value.reportNo ? '报告 ' + p.value.reportNo : '评审结果', field: 'approvedAmount', num: p.value.approvedAmount },
+      { lb: '审减额 / 审减率', vl: (p.value.submitAmount != null && p.value.approvedAmount != null) ? fmt(p.value.submitAmount - p.value.approvedAmount) + ' 万' : '—', sb: cr != null ? '审减率 ' + cr.toFixed(2) + '%' : '—', field: null },
       { lb: '咨询费（应收 / 已收）', vl: fmt(p.value.fee) + ' 万', sb: '已收 ' + fmt(received.value) + ' 万', field: 'fee', num: p.value.fee }
     ]
   }
   return [
-    { lb: p.value.bizType === '清单控制价' ? '控制价金额' : '预算金额', vl: fmt(p.value.submitAmount) + ' 万', sb: '编制成果', field: 'submitAmount', num: p.value.submitAmount },
+    { lb: '预算金额', vl: fmt(p.value.submitAmount) + ' 万', sb: '编制成果', field: 'submitAmount', num: p.value.submitAmount },
     { lb: '合同金额', vl: contractAmount.value === '按实结算' ? '按实结算' : (contractAmount.value == null ? '—' : fmt(contractAmount.value) + ' 万'), sb: '关联合同合计', field: null },
     { lb: '咨询费应收', vl: fmt(p.value.fee) + ' 万', sb: '按合同约定', field: 'fee', num: p.value.fee },
     { lb: '已收咨询费', vl: fmt(received.value) + ' 万', sb: '累计收款', field: null }
@@ -118,7 +117,6 @@ function projectPayload(v, overrides = {}) {
     bizType: v.bizType, scale: v.scale, status: v.status, ownerMemberId: v.ownerMemberId,
     acceptedDate: v.acceptedDate, dueDate: v.dueDate, reportDate: v.reportDate, reportNo: v.reportNo,
     submitAmount: v.submitAmount, approvedAmount: v.approvedAmount, fee: v.fee || 0, description: v.description,
-    reviewSubmitAmount: v.reviewSubmitAmount ?? null,
     ...overrides
   }
 }
@@ -444,6 +442,7 @@ function openRecEdit(r) { editRecRow.value = r; showRecEdit.value = true }
 const RECEIPT_COLUMNS = [
   { title: '开票日期', key: 'date', width: 102 },
   { title: '发票号', key: 'invoiceNo', width: 128, ellipsis: { tooltip: true }, render: (r) => r.invoiceNo || h('span', { class: 'faint' }, '—') },
+  { title: '发票文件', key: 'invoiceFile', width: 72, exportValue: (r) => r.invoiceFileName || '', render: (r) => r.invoiceFileName ? iconBtn('clip', 'violet', '预览发票：' + r.invoiceFileName, () => previewRef.value?.open(`/projects/${id}/receipts/${r.id}/invoice/download`, r.invoiceFileName)) : h('span', { class: 'faint' }, '—') },
   { title: thUnit('金额'), titleText: '金额（万元）', key: 'amount', align: 'right', render: (r) => fmt(r.amount) },
   { title: '所属合同', key: 'contractNo', width: 120, render: (r) => r.contractNo ? h('span', { title: r.contractName || '' }, r.contractNo) : h('span', { class: 'faint' }, '未指定') },
   { title: '状态', key: 'isReceived', width: 148, exportValue: (r) => r.isReceived ? '已收款 · ' + (r.receivedDate || '') : '已开票 · 待收款', render: (r) => r.isReceived
@@ -719,9 +718,10 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
           <n-form-item-gi label="要求完成"><n-date-picker v-model:formatted-value="ef.dueDate" value-format="yyyy-MM-dd" type="date" clearable style="width:100%" /></n-form-item-gi>
           <n-form-item-gi label="出报告日期"><n-date-picker v-model:formatted-value="ef.reportDate" value-format="yyyy-MM-dd" type="date" clearable style="width:100%" /></n-form-item-gi>
           <n-form-item-gi label="咨询费应收（万元）"><n-input-number v-model:value="ef.fee" :min="0" style="width:100%" /></n-form-item-gi>
-          <n-form-item-gi label="送审 / 控制价 / 预算 / 建安（万元）"><n-input-number v-model:value="ef.submitAmount" :min="0" style="width:100%" /></n-form-item-gi>
-          <n-form-item-gi v-if="ef.bizType === '预算评审'" label="送审金额（万元，预算评审）"><n-input-number v-model:value="ef.reviewSubmitAmount" :min="0" style="width:100%" /></n-form-item-gi>
-          <n-form-item-gi label="审定金额（万元，审核类）"><n-input-number v-model:value="ef.approvedAmount" :min="0" style="width:100%" /></n-form-item-gi>
+          <n-form-item-gi v-if="ef.bizType === '结算审核' || ef.bizType === '预算评审'" label="送审金额（万元）"><n-input-number v-model:value="ef.submitAmount" :min="0" style="width:100%" /></n-form-item-gi>
+          <n-form-item-gi v-if="ef.bizType === '结算审核' || ef.bizType === '预算评审'" label="审定金额（万元）"><n-input-number v-model:value="ef.approvedAmount" :min="0" style="width:100%" /></n-form-item-gi>
+          <n-form-item-gi v-if="ef.bizType === '预算编制'" label="预算金额（万元）"><n-input-number v-model:value="ef.submitAmount" :min="0" style="width:100%" /></n-form-item-gi>
+          <n-form-item-gi v-if="ef.bizType === '跟踪审计' || ef.bizType === '全过程咨询'" label="建安造价（万元）"><n-input-number v-model:value="ef.submitAmount" :min="0" style="width:100%" /></n-form-item-gi>
         </n-grid>
         <n-form-item label="项目概况"><n-input v-model:value="ef.description" type="textarea" /></n-form-item>
       </n-form>

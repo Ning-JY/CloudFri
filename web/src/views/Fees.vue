@@ -1,38 +1,44 @@
 <script setup>
-import { ref, computed, onMounted, h } from 'vue'
+import { ref, computed, onMounted, watch, h } from 'vue'
 import { useRouter } from 'vue-router'
 import { NTag, useMessage } from 'naive-ui'
-import api, { errMsg } from '../api'
+import api, { errMsg, getAll } from '../api'
 import { fmt, statusType, todayStr, iconBtn, thUnit, nameCell } from '../utils'
 import TableTools from '../components/TableTools.vue'
 import ReceiptEditModal from '../components/ReceiptEditModal.vue'
+import PreviewModal from '../components/PreviewModal.vue'
 import Pager from '../components/Pager.vue'
 import { usePager } from '../composables/usePager'
 
 const pagerMain = usePager()
 const pagerRec = usePager()
-const pagedRows = computed(() => pagerMain.slice(rows.value))
-const pagedRecRows = computed(() => pagerRec.slice(recRows.value))
+const pagedRows = computed(() => rows.value)
+const pagedRecRows = computed(() => recRows.value)
 
 const router = useRouter()
 const message = useMessage()
 const rows = ref([])
-const totals = ref({ feeTotal: 0, receivedTotal: 0, projectCount: 0 })
-const invoicedTotal = computed(() => rows.value.reduce((a, r) => a + (r.invoiced || 0), 0))
+const totals = ref({ feeTotal: 0, receivedTotal: 0, invoicedTotal: 0, projectCount: 0 })
+const totalMain = ref(0)
+const invoicedTotal = computed(() => totals.value.invoicedTotal || 0)
 const allContracts = ref([])
 
-async function load() {
-  pagerMain.reset()
-  const { data } = await api.get('/fees')
+async function load(resetPage = true) {
+  if (resetPage !== false) pagerMain.reset()
+  const { data } = await api.get('/fees', { params: { page: pagerMain.page.value, pageSize: pagerMain.pageSize.value } })
   rows.value = data.rows
   totals.value = data.totals
-  loadReceipts()
+  totalMain.value = data.total
+  loadReceipts(resetPage)
 }
+const allProjects = ref([])
 onMounted(async () => {
-  const { data } = await api.get('/contracts')
-  allContracts.value = data
+  allContracts.value = await getAll('/contracts')
+  allProjects.value = await getAll('/projects')
   load()
 })
+watch([pagerMain.page, pagerMain.pageSize], () => load(false))
+watch([pagerRec.page, pagerRec.pageSize], () => loadReceipts(false))
 
 // 开票与收款明细多维查看：按项目 / 按合同 / 关键词筛选（v1.1 两段式：开票在前、确认收款在后）
 const recRows = ref([])
@@ -42,18 +48,23 @@ const recCount = ref(0)
 const fProject = ref(null)
 const fContract = ref(null)
 const fQ = ref('')
-async function loadReceipts() {
-  pagerRec.reset()
+function recFilterParams() {
   const params = {}
   if (fProject.value) params.projectId = fProject.value
   if (fContract.value) params.contractId = fContract.value
   if (fQ.value) params.q = fQ.value
-  const { data } = await api.get('/fees/receipts', { params })
+  return params
+}
+async function loadReceipts(resetPage = true) {
+  if (resetPage !== false) pagerRec.reset()
+  const { data } = await api.get('/fees/receipts', { params: { ...recFilterParams(), page: pagerRec.page.value, pageSize: pagerRec.pageSize.value } })
   recRows.value = data.rows
   recTotal.value = data.total
   recReceived.value = data.receivedTotal || 0
   recCount.value = data.count
 }
+async function fetchAllMain() { return await getAll('/fees') }
+async function fetchAllRec() { return await getAll('/fees/receipts', recFilterParams()) }
 // 确认收款（与项目/合同详情同一接口与弹窗口径，这里用行内日期=今天快速确认，改日期去项目详情）
 async function confirmReceipt(r) {
   try {
@@ -63,6 +74,7 @@ async function confirmReceipt(r) {
   } catch (e) { message.error(errMsg(e)) }
 }
 const recStatusText = (r) => r.isReceived ? '已收款 · ' + (r.receivedDate || '') : '已开票 · 待收款'
+const previewRef = ref(null)
 // 编辑开票（与项目详情共用 ReceiptEditModal 组件）
 const showRecEdit = ref(false)
 const editRow = ref(null)
@@ -70,6 +82,7 @@ function openRecEdit(r) { editRow.value = r; showRecEdit.value = true }
 const REC_COLUMNS = [
   { title: '开票日期', key: 'date', width: 102 },
   { title: '发票号', key: 'invoiceNo', width: 120, ellipsis: { tooltip: true }, render: (r) => r.invoiceNo || h('span', { class: 'faint' }, '—') },
+  { title: '发票文件', key: 'invoiceFile', width: 72, exportValue: (r) => r.invoiceFileName || '', render: (r) => r.invoiceFileName ? iconBtn('clip', 'violet', '预览发票：' + r.invoiceFileName, () => previewRef.value?.open(`/projects/${r.projectId}/receipts/${r.id}/invoice/download`, r.invoiceFileName)) : h('span', { class: 'faint' }, '—') },
   { title: '项目', key: 'projectName', exportValue: (r) => r.projectCode + ' ' + r.projectName, render: (r) => h('div', { style: 'display:flex;gap:4px;min-width:0;align-items:baseline' }, [h('span', { class: 'num faint', style: 'flex:none' }, r.projectCode), h('div', { style: 'flex:1;min-width:0' }, [nameCell(r.projectName)])]) },
   { title: '所属合同', key: 'contractNo', width: 130, render: (r) => r.contractNo ? h('span', { title: r.contractName || '' }, r.contractNo) : h('span', { class: 'faint' }, '未指定') },
   { title: thUnit('金额'), titleText: '金额（万元）', key: 'amount', align: 'right', render: (r) => fmt(r.amount) },
@@ -153,14 +166,14 @@ const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.include
       <div style="display:flex;gap:10px;align-items:center">
         <b style="font-size:14.5px">项目收费明细</b>
         <div style="flex:1"></div>
-        <TableTools v-model="visibleKeys" :cols="ALL_COLUMNS" :rows="rows" filename="项目收费明细" storage-key="fees-main" />
+        <TableTools v-model="visibleKeys" :cols="ALL_COLUMNS" :rows="rows" :fetch-all="fetchAllMain" filename="项目收费明细" storage-key="fees-main" />
         <n-button type="primary" @click="openAdd">+ 新增开票</n-button>
       </div>
     </div>
     <div class="card" style="padding:6px 10px">
       <n-data-table :columns="columns" :data="pagedRows" :bordered="false" :scroll-x="1060" :pagination="false"
         :row-props="(row) => ({ style: 'cursor:pointer', onClick: () => router.push('/projects/' + row.id) })" />
-      <Pager v-model:page="pagerMain.page.value" v-model:page-size="pagerMain.pageSize.value" :total="rows.length" />
+      <Pager v-model:page="pagerMain.page.value" v-model:page-size="pagerMain.pageSize.value" :total="totalMain" />
       <div v-if="!rows.length" class="faint" style="text-align:center;padding:26px">暂无项目收费数据</div>
       <p class="small faint" style="padding:6px 10px">点右上角「新增开票」直接登记；点击任意行进入项目详情查看开票与收款记录。</p>
     </div>
@@ -170,16 +183,16 @@ const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.include
         <b style="font-size:14.5px">开票与收款明细</b>
         <span class="small faint">按项目、按合同两个维度查看每一笔开票与到账状态</span>
         <div style="flex:1"></div>
-        <n-select v-model:value="fProject" clearable filterable :options="rows.map(r => ({ label: r.code + ' · ' + r.name, value: r.id }))" placeholder="全部项目" style="width:230px" @update:value="loadReceipts" />
+        <n-select v-model:value="fProject" clearable filterable :options="allProjects.map(r => ({ label: r.code + ' · ' + r.name, value: r.id }))" placeholder="全部项目" style="width:230px" @update:value="loadReceipts" />
         <n-select v-model:value="fContract" clearable filterable :options="allContracts.map(c => ({ label: c.no + ' · ' + c.name, value: c.id }))" placeholder="全部合同" style="width:230px" @update:value="loadReceipts" />
         <n-input v-model:value="fQ" placeholder="搜索项目 / 合同" style="width:180px" clearable @update:value="loadReceipts" />
-        <TableTools v-model="recVisibleKeys" :cols="REC_COLUMNS" :rows="recRows" filename="开票与收款明细" storage-key="fees-rec" />
+        <TableTools v-model="recVisibleKeys" :cols="REC_COLUMNS" :rows="recRows" :fetch-all="fetchAllRec" filename="开票与收款明细" storage-key="fees-rec" />
       </div>
       <div class="small mut" style="margin-top:8px">当前筛选：{{ recCount }} 笔 · 开票合计 <b class="num">{{ fmt(recTotal) }}</b> 万元 · 其中已收 <b class="num">{{ fmt(recReceived) }}</b> 万元</div>
     </div>
     <div class="card" style="padding:6px 10px">
       <n-data-table :columns="recColumns" :data="pagedRecRows" :bordered="false" :scroll-x="1020" :pagination="false" />
-      <Pager v-model:page="pagerRec.page.value" v-model:page-size="pagerRec.pageSize.value" :total="recRows.length" />
+      <Pager v-model:page="pagerRec.page.value" v-model:page-size="pagerRec.pageSize.value" :total="recCount" />
       <div v-if="!recRows.length" class="faint" style="text-align:center;padding:26px">暂无符合条件的开票</div>
     </div>
 
@@ -210,5 +223,6 @@ const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.include
 
     <ReceiptEditModal v-model:show="showRecEdit" :receipt="editRow"
       :project-label="editRow ? editRow.projectCode + ' · ' + editRow.projectName : ''" @saved="load" />
+    <PreviewModal ref="previewRef" />
   </div>
 </template>

@@ -1,7 +1,7 @@
 <script setup>
-import { ref, computed, onMounted, h } from 'vue'
+import { ref, computed, onMounted, watch, h } from 'vue'
 import { NTag, NButton, useMessage, useDialog } from 'naive-ui'
-import api, { errMsg } from '../api'
+import api, { errMsg, getAll } from '../api'
 import { fmtSize, iconBtn, nameCell } from '../utils'
 import { useAuthStore } from '../stores/auth'
 import PreviewModal from '../components/PreviewModal.vue'
@@ -12,7 +12,8 @@ import UploadBtn from '../components/UploadBtn.vue'
 import { usePager } from '../composables/usePager'
 
 const pager = usePager()
-const pagedRows = computed(() => pager.slice(rows.value))
+const pagedRows = computed(() => rows.value)
+watch([pager.page, pager.pageSize], () => load(false))
 
 const message = useMessage()
 const dialog = useDialog()
@@ -26,17 +27,22 @@ const dicts = useDicts()
 const CATS = computed(() => dicts.names('LibCategory'))
 const previewRef = ref(null)
 
-async function load() {
-  pager.reset()
+function filterParams() {
   const params = {}
   if (cat.value) params.category = cat.value
   if (q.value) params.q = q.value
-  const { data } = await api.get('/library', { params })
-  rows.value = data
+  return params
 }
+const total = ref(0)
+async function load(resetPage = true) {
+  if (resetPage !== false) pager.reset()
+  const { data } = await api.get('/library', { params: { ...filterParams(), page: pager.page.value, pageSize: pager.pageSize.value } })
+  rows.value = data.rows
+  total.value = data.total
+}
+async function fetchAllRows() { return await getAll('/library', filterParams()) }
 async function loadCounts() {
-  const { data } = await api.get('/library')
-  allRows.value = data
+  allRows.value = await getAll('/library')
 }
 function countOf(c) { return c ? allRows.value.filter(r => r.category === c).length : allRows.value.length }
 onMounted(async () => { await loadCounts(); load() })
@@ -130,13 +136,13 @@ const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.include
         <b style="font-size:14.5px">{{ cat || '全部资料' }}</b>
         <div style="flex:1"></div>
         <n-input v-model:value="q" placeholder="搜索资料名称" style="width:220px" clearable @update:value="load" />
-        <TableTools v-model="visibleKeys" :cols="ALL_COLUMNS" :rows="rows" filename="资料库" storage-key="library" />
+        <TableTools v-model="visibleKeys" :cols="ALL_COLUMNS" :rows="rows" :fetch-all="fetchAllRows" filename="资料库" storage-key="library" />
         <n-button type="primary" @click="upCat = cat || CATS[0]; showUpload = true">上传资料</n-button>
       </div>
     </div>
     <div class="card" style="padding:6px 10px">
       <n-data-table table-layout="fixed" :columns="columns" :data="pagedRows" :bordered="false" :pagination="false" />
-      <Pager v-model:page="pager.page.value" v-model:page-size="pager.pageSize.value" :total="rows.length" />
+      <Pager v-model:page="pager.page.value" v-model:page-size="pager.pageSize.value" :total="total" />
       <div v-if="!rows.length" class="faint" style="text-align:center;padding:26px">该分类暂无资料，点右上角上传</div>
     </div>
     </div>

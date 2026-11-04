@@ -12,6 +12,8 @@ const props = defineProps({
   cols: { type: Array, required: true },
   modelValue: { type: Array, required: true },
   rows: { type: Array, default: () => [] },
+  // 服务端分页的列表传这个：导出时现拉全量筛选结果（不传则导出 rows 本身）
+  fetchAll: { type: Function, default: null },
   filename: { type: String, default: '导出' },
   storageKey: { type: String, default: '' }
 })
@@ -39,11 +41,12 @@ function toggle(key, on) {
   emit('update:modelValue', props.cols.map(c => c.key).filter(k => set.has(k)))
 }
 
-function exportExcel() {
-  if (!props.rows.length) { message.warning('没有可导出的数据'); return }
+async function exportExcel() {
+  const rows = props.fetchAll ? await props.fetchAll() : props.rows
+  if (!rows.length) { message.warning('没有可导出的数据'); return }
   const defs = props.cols.filter(c => props.modelValue.includes(c.key))
   const header = defs.map(c => String(titleOf(c)))
-  const body = props.rows.map(r => defs.map(c => {
+  const body = rows.map(r => defs.map(c => {
     const v = c.exportValue ? c.exportValue(r) : r[c.key]
     return v == null ? '' : v
   }))
@@ -55,7 +58,7 @@ function exportExcel() {
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, ws, 'Sheet1')
   XLSX.writeFile(wb, props.filename + '.xlsx')
-  message.success(`已导出 ${props.rows.length} 行`)
+  message.success(`已导出 ${rows.length} 行`)
 }
 </script>
 

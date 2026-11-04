@@ -47,6 +47,12 @@ const memberOf = (id) => db.members.find(m => m.id === id)
 const projectOf = (id) => db.projects.find(p => p.id === id)
 const contractOf = (id) => db.contracts.find(c => c.id === id)
 const sum = (arr, f) => arr.reduce((a, x) => a + (f(x) || 0), 0)
+// 分页：与后端分页接口同形——按 params.page/pageSize 切片（getAll 传超大 pageSize 即全量）
+const pageOf = (rows, params) => {
+  const page = Math.max(1, +(params?.page || 1))
+  const size = Math.max(1, +(params?.pageSize || 15))
+  return rows.slice((page - 1) * size, page * size)
+}
 
 function respond(config, data, status = 200) {
   return Promise.resolve({ data, status, statusText: 'OK', headers: {}, config })
@@ -86,7 +92,7 @@ function projectDetail(p) {
   }).filter(Boolean)
   const receipts = db.receipts.filter(r => r.projectId === p.id).map(r => {
     const c = r.contractId ? contractOf(r.contractId) : null
-    return { id: r.id, date: r.date, amount: r.amount, method: r.method, handler: r.handler, note: r.note, contractId: r.contractId, invoiceNo: r.invoiceNo, isReceived: r.isReceived, receivedDate: r.receivedDate, contractNo: c?.no ?? null, contractName: c?.name ?? null }
+    return { id: r.id, date: r.date, amount: r.amount, method: r.method, handler: r.handler, note: r.note, contractId: r.contractId, invoiceNo: r.invoiceNo, invoiceFileName: r.invoiceFileName ?? null, isReceived: r.isReceived, receivedDate: r.receivedDate, contractNo: c?.no ?? null, contractName: c?.name ?? null }
   })
   const files = db.files.filter(f => f.projectId === p.id)
   return {
@@ -95,7 +101,7 @@ function projectDetail(p) {
       bizType: p.bizType, scale: p.scale, status: p.status, ownerMemberId: p.ownerMemberId,
       ownerName: p.ownerMemberId ? (memberOf(p.ownerMemberId)?.name ?? null) : null,
       acceptedDate: p.acceptedDate, dueDate: p.dueDate, reportDate: p.reportDate, reportNo: p.reportNo,
-      submitAmount: p.submitAmount, approvedAmount: p.approvedAmount, reviewSubmitAmount: p.reviewSubmitAmount,
+      submitAmount: p.submitAmount, approvedAmount: p.approvedAmount,
       fee: p.fee, description: p.description, createdAt: p.createdAt, updatedAt: p.updatedAt, createdBy: p.createdBy
     },
     team, contracts, receipts,
@@ -122,7 +128,7 @@ function feesReceiptRow(r) {
   const c = r.contractId ? contractOf(r.contractId) : null
   return {
     id: r.id, date: r.date, amount: r.amount, method: r.method, handler: r.handler, note: r.note,
-    invoiceNo: r.invoiceNo, isReceived: r.isReceived, receivedDate: r.receivedDate,
+    invoiceNo: r.invoiceNo, invoiceFileName: r.invoiceFileName ?? null, isReceived: r.isReceived, receivedDate: r.receivedDate,
     projectId: r.projectId, projectCode: p?.code ?? '', projectName: p?.name ?? '',
     contractId: r.contractId, contractNo: c?.no ?? null, contractName: c?.name ?? null
   }
@@ -235,7 +241,10 @@ export function guestAdapter(config) {
     if (params.ownerId) rows = rows.filter(r => r.ownerMemberId === +params.ownerId)
     if (params.year) rows = rows.filter(r => r.acceptedDate && r.acceptedDate.startsWith(String(params.year)))
     rows.sort((a, b) => (b.acceptedDate || '').localeCompare(a.acceptedDate || '') || b.id - a.id)
-    return J(rows)
+    // 合计按筛选全量（造价口径与后端/前端 priceOf 一致）
+    const price = (r) => (r.bizType === '结算审核' || r.bizType === '预算评审') ? (r.approvedAmount ?? r.submitAmount ?? 0) : (r.submitAmount ?? 0)
+    const sums = { count: rows.length, price: sum(rows, price), fee: sum(rows, r => r.fee || 0), received: sum(rows, r => r.received || 0) }
+    return J({ rows: pageOf(rows, params), total: rows.length, sums })
   }
   if (path === '/projects' && method === 'post') {
     const year = (body.acceptedDate || today()).slice(0, 4)
@@ -245,7 +254,7 @@ export function guestAdapter(config) {
       name: body.name, client: body.client, contactName: body.contactName ?? null, contactPhone: body.contactPhone ?? null,
       bizType: body.bizType, scale: body.scale ?? null, status: body.status, ownerMemberId: body.ownerMemberId ?? null,
       acceptedDate: body.acceptedDate ?? null, dueDate: body.dueDate ?? null, reportDate: body.reportDate ?? null, reportNo: body.reportNo ?? null,
-      submitAmount: body.submitAmount ?? null, approvedAmount: body.approvedAmount ?? null, reviewSubmitAmount: body.reviewSubmitAmount ?? null,
+      submitAmount: body.submitAmount ?? null, approvedAmount: body.approvedAmount ?? null,
       fee: body.fee ?? 0, description: body.description ?? null,
       createdBy: '访客', createdAt: nowIso(), updatedAt: nowIso(),
       team: body.ownerMemberId ? [{ memberId: body.ownerMemberId, role: '项目负责人', duty: '整体项目管理', share: 100 }] : []
@@ -262,7 +271,7 @@ export function guestAdapter(config) {
       name: body.name, client: body.client, contactName: body.contactName ?? null, contactPhone: body.contactPhone ?? null,
       bizType: body.bizType, scale: body.scale ?? null, status: body.status, ownerMemberId: body.ownerMemberId ?? null,
       acceptedDate: body.acceptedDate ?? null, dueDate: body.dueDate ?? null, reportDate: body.reportDate ?? null, reportNo: body.reportNo ?? null,
-      submitAmount: body.submitAmount ?? null, approvedAmount: body.approvedAmount ?? null, reviewSubmitAmount: body.reviewSubmitAmount ?? null,
+      submitAmount: body.submitAmount ?? null, approvedAmount: body.approvedAmount ?? null,
       fee: body.fee ?? 0, description: body.description ?? null, updatedAt: nowIso()
     })
     return J({ id: p.id })
@@ -302,6 +311,24 @@ export function guestAdapter(config) {
   if ((m = M(/^\/projects\/(\d+)\/receipts\/(\d+)$/)) && method === 'delete') {
     db.receipts = db.receipts.filter(x => x.id !== +m[2])
     return J({ id: +m[2] })
+  }
+
+  // ===== 发票文件（访客模拟：存 blob，刷新即失，与其他文件一致） =====
+  if ((m = M(/^\/projects\/(\d+)\/receipts\/(\d+)\/invoice$/)) && method === 'post') {
+    const r = db.receipts.find(x => x.id === +m[2] && x.projectId === +m[1]); if (!r) return notFound(config, '收款记录')
+    const file = body.get('file')
+    r.invoiceFileName = file.name
+    db.blobs.set('invoice:' + r.id, file)
+    return J({ id: r.id, invoiceFileName: r.invoiceFileName })
+  }
+  if ((m = M(/^\/projects\/(\d+)\/receipts\/(\d+)\/invoice\/download$/)) && method === 'get') {
+    const b = db.blobs.get('invoice:' + m[2]); return b ? J(b) : notFound(config, '发票文件')
+  }
+  if ((m = M(/^\/projects\/(\d+)\/receipts\/(\d+)\/invoice$/)) && method === 'delete') {
+    const r = db.receipts.find(x => x.id === +m[2] && x.projectId === +m[1]); if (!r) return notFound(config, '收款记录')
+    r.invoiceFileName = null
+    db.blobs.delete('invoice:' + r.id)
+    return J({ id: r.id })
   }
 
   // ===== 成果文件 / 项目资料 =====
@@ -364,7 +391,7 @@ export function guestAdapter(config) {
     if (params.q) { const q = String(params.q); rows = rows.filter(r => r.name.includes(q) || r.no.includes(q) || (r.partyA || '').includes(q)) }
     if (params.type) rows = rows.filter(r => r.type === params.type)
     rows.sort((a, b) => (b.signDate || '').localeCompare(a.signDate || '') || b.id - a.id)
-    return J(rows)
+    return J({ rows: pageOf(rows, params), total: rows.length })
   }
   if (path === '/contracts' && method === 'post') {
     const year = (body.signDate || today()).slice(0, 4)
@@ -387,7 +414,7 @@ export function guestAdapter(config) {
     }).filter(Boolean)
     const receipts = db.receipts.filter(r => r.contractId === c.id).map(r => {
       const p = projectOf(r.projectId)
-      return { id: r.id, projectId: r.projectId, projectCode: p?.code ?? '', projectName: p?.name ?? '', date: r.date, amount: r.amount, method: r.method, handler: r.handler, note: r.note, invoiceNo: r.invoiceNo, isReceived: r.isReceived, receivedDate: r.receivedDate }
+      return { id: r.id, projectId: r.projectId, projectCode: p?.code ?? '', projectName: p?.name ?? '', date: r.date, amount: r.amount, method: r.method, handler: r.handler, note: r.note, invoiceNo: r.invoiceNo, invoiceFileName: r.invoiceFileName ?? null, isReceived: r.isReceived, receivedDate: r.receivedDate }
     })
     return J({
       contract: { id: c.id, no: c.no, name: c.name, type: c.type, partyA: c.partyA, amount: c.amount, amountNote: c.amountNote, signDate: c.signDate, status: c.status, createdAt: c.createdAt, createdBy: c.createdBy },
@@ -447,7 +474,7 @@ export function guestAdapter(config) {
         receiptCount: recs.length
       }
     })
-    return J({ rows, totals: { feeTotal: sum(rows, r => r.fee), receivedTotal: sum(rows, r => r.received), projectCount: rows.length } })
+    return J({ rows: pageOf(rows, params), total: rows.length, totals: { feeTotal: sum(rows, r => r.fee), receivedTotal: sum(rows, r => r.received), invoicedTotal: sum(rows, r => r.invoiced), projectCount: rows.length } })
   }
   if (path === '/fees/receipts' && method === 'get') {
     let rows = db.receipts.map(feesReceiptRow)
@@ -455,7 +482,7 @@ export function guestAdapter(config) {
     if (params.contractId) rows = rows.filter(r => r.contractId === +params.contractId)
     if (params.q) { const q = String(params.q); rows = rows.filter(r => r.projectName.includes(q) || r.projectCode.includes(q) || (r.contractNo || '').includes(q) || (r.contractName || '').includes(q)) }
     rows.sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id - a.id)
-    return J({ rows, total: sum(rows, r => r.amount), receivedTotal: sum(rows.filter(r => r.isReceived), r => r.amount), count: rows.length })
+    return J({ rows: pageOf(rows, params), total: sum(rows, r => r.amount), receivedTotal: sum(rows.filter(r => r.isReceived), r => r.amount), count: rows.length })
   }
 
   // ===== 资料库 =====
@@ -464,7 +491,7 @@ export function guestAdapter(config) {
     if (params.category) rows = rows.filter(r => r.category === params.category)
     if (params.q) rows = rows.filter(r => r.name.includes(String(params.q)))
     rows.sort((a, b) => (b.isPinned - a.isPinned) || (b.uploadedAt || '').localeCompare(a.uploadedAt || ''))
-    return J(rows)
+    return J({ rows: pageOf(rows, params), total: rows.length })
   }
   if (path === '/library' && method === 'post') {
     const file = body.get('file')
@@ -495,7 +522,7 @@ export function guestAdapter(config) {
     if (params.templateId) rows = rows.filter(r => r.templateId === +params.templateId)
     if (params.q) { const q = String(params.q); rows = rows.filter(r => r.no.includes(q) || (r.filledByName || '').includes(q)) }
     rows.sort((a, b) => b.id - a.id)
-    return J(rows)
+    return J({ rows: pageOf(rows, params), total: rows.length })
   }
   if (path === '/forms/records' && method === 'post') {
     const tpl = FORM_TEMPLATES.find(t => t.id === body.templateId); if (!tpl) return fail(config, 400, '模板不存在')

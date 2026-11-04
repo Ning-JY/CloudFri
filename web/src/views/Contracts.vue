@@ -1,8 +1,8 @@
 <script setup>
-import { ref, computed, onMounted, h } from 'vue'
+import { ref, computed, onMounted, watch, h } from 'vue'
 import { useRouter } from 'vue-router'
 import { NTag, NButton, useMessage, useDialog } from 'naive-ui'
-import api, { errMsg } from '../api'
+import api, { errMsg, getAll } from '../api'
 import { fmt, fmtSize, fileKind, iconBtn, thUnit, nameCell } from '../utils'
 import PreviewModal from '../components/PreviewModal.vue'
 import { useDicts } from '../stores/dicts'
@@ -22,14 +22,20 @@ const dicts = useDicts()
 const TYPES = computed(() => dicts.names('ContractType'))
 const previewRef = ref(null)
 
-async function load() {
-  pager.reset()
+function filterParams() {
   const params = {}
   if (q.value) params.q = q.value
   if (type.value) params.type = type.value
-  const { data } = await api.get('/contracts', { params })
-  rows.value = data
+  return params
 }
+const total = ref(0)
+async function load(resetPage = true) {
+  if (resetPage !== false) pager.reset()
+  const { data } = await api.get('/contracts', { params: { ...filterParams(), page: pager.page.value, pageSize: pager.pageSize.value } })
+  rows.value = data.rows
+  total.value = data.total
+}
+async function fetchAllRows() { return await getAll('/contracts', filterParams()) }
 onMounted(() => { load() })
 
 const showForm = ref(false)
@@ -82,7 +88,8 @@ function delContractFile(f) {
 }
 
 const pager = usePager()
-const pagedRows = computed(() => pager.slice(rows.value))
+const pagedRows = computed(() => rows.value)
+watch([pager.page, pager.pageSize], () => load(false))
 
 const ALL_COLUMNS = [
   { title: '合同编号', key: 'no', width: 130, render: (r) => h('span', { class: 'num faint' }, r.no) },
@@ -112,11 +119,11 @@ const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.include
     </div>
     <div class="card" style="padding:6px 10px;position:relative">
       <div style="position:absolute;top:13px;right:14px;z-index:6">
-        <TableTools v-model="visibleKeys" :cols="ALL_COLUMNS" :rows="rows" filename="合同台账" storage-key="contracts" />
+        <TableTools v-model="visibleKeys" :cols="ALL_COLUMNS" :rows="rows" :fetch-all="fetchAllRows" filename="合同台账" storage-key="contracts" />
       </div>
       <n-data-table table-layout="fixed" :columns="columns" :data="pagedRows" :bordered="false" :pagination="false"
         :row-props="(row) => ({ style: 'cursor:pointer', onClick: () => router.push('/contracts/' + row.id) })" />
-      <Pager v-model:page="pager.page.value" v-model:page-size="pager.pageSize.value" :total="rows.length" />
+      <Pager v-model:page="pager.page.value" v-model:page-size="pager.pageSize.value" :total="total" />
       <div v-if="!rows.length" class="faint" style="text-align:center;padding:26px">暂无合同</div>
     </div>
 

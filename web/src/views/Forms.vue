@@ -1,8 +1,10 @@
 <script setup>
-import { ref, computed, onMounted, h } from 'vue'
+import { ref, computed, onMounted, watch, h } from 'vue'
 import { NButton, useMessage, useDialog } from 'naive-ui'
 import api, { errMsg } from '../api'
 import { iconBtn } from '../utils'
+import Pager from '../components/Pager.vue'
+import { usePager } from '../composables/usePager'
 
 const message = useMessage()
 const dialog = useDialog()
@@ -13,14 +15,23 @@ const activeTpl = ref(0)
 const schemaOf = (t) => { try { return JSON.parse(t.schemaJson) } catch { return { fields: [], opinions: [] } } }
 const tplById = (id) => templates.value.find(t => t.id === id)
 
-async function load() {
-  const [t, r] = await Promise.all([api.get('/forms/templates'), api.get('/forms/records')])
+const pager = usePager()
+const total = ref(0)
+async function load(resetPage = true) {
+  if (resetPage !== false) pager.reset()
+  const [t, r] = await Promise.all([
+    api.get('/forms/templates'),
+    api.get('/forms/records', { params: { templateId: activeTpl.value || undefined, page: pager.page.value, pageSize: pager.pageSize.value } })
+  ])
   templates.value = t.data
-  records.value = r.data
+  records.value = r.data.rows
+  total.value = r.data.total
 }
 onMounted(load)
+watch(activeTpl, () => load())
+watch([pager.page, pager.pageSize], () => load(false))
 
-const filteredRecords = computed(() => activeTpl.value ? records.value.filter(r => r.templateId === activeTpl.value) : records.value)
+const filteredRecords = computed(() => records.value)
 const summaryOf = (r) => { try { return JSON.parse(r.dataJson).reason || '—' } catch { return '—' } }
 
 // 填写 / 编辑 / 查看
@@ -132,7 +143,8 @@ const columns = [
       <div class="card-h"><h3>填写记录</h3><div class="sp"></div>
         <n-select v-model:value="activeTpl" style="width:170px" :options="[{label:'全部模板',value:0},...templates.map(t=>({label:t.name,value:t.id}))]" />
       </div>
-      <n-data-table :columns="columns" :data="filteredRecords" :bordered="false" />
+      <n-data-table :columns="columns" :data="filteredRecords" :bordered="false" :pagination="false" />
+      <Pager v-model:page="pager.page.value" v-model:page-size="pager.pageSize.value" :total="total" />
       <div v-if="!filteredRecords.length" class="faint" style="text-align:center;padding:22px">暂无填写记录</div>
     </div>
 

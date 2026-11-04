@@ -61,10 +61,11 @@ export function fmtSize(bytes) {
 
 // 台账单一价格口径：与原型一致
 export function priceOf(p) {
-  if (p.bizType === '结算审核' || p.bizType === '竣工决算')
+  if (p.bizType === '结算审核')
     return p.approvedAmount != null ? { v: p.approvedAmount, lb: '结算价' } : { v: p.submitAmount, lb: '送审价' }
-  if (p.bizType === '清单控制价') return { v: p.submitAmount, lb: '控制价' }
-  if (p.bizType === '预算编制' || p.bizType === '预算评审') return { v: p.submitAmount, lb: '预算价' }
+  if (p.bizType === '预算评审')
+    return p.approvedAmount != null ? { v: p.approvedAmount, lb: '审定价' } : { v: p.submitAmount, lb: '送审价' }
+  if (p.bizType === '预算编制') return { v: p.submitAmount, lb: '预算价' }
   return { v: p.submitAmount, lb: '建安造价' }
 }
 
@@ -74,12 +75,6 @@ export function cutRate(p) {
   return null
 }
 
-// 预算评审审减率：(送审金额 - 预算金额) / 送审金额 × 100；送审金额为 ReviewSubmitAmount、预算金额为 SubmitAmount。
-export function reviewCutRate(p) {
-  if (p.reviewSubmitAmount && p.submitAmount != null && p.reviewSubmitAmount > 0)
-    return (p.reviewSubmitAmount - p.submitAmount) / p.reviewSubmitAmount * 100
-  return null
-}
 
 // 预设头像库（randomuser 照片，按性别分组供成员表单挑选；选中后存 Member.AvatarPath）
 export const AVATAR_PRESETS = {

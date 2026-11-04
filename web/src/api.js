@@ -30,6 +30,13 @@ api.interceptors.response.use(
 
 export default api
 
+// 取全量列表：分页接口（返回 { rows, total }）用超大 pageSize 一次取完，供下拉选择、分类计数、导出等需要全量的场景；
+// 非分页接口（返回数组）原样返回。
+export async function getAll(path, params = {}) {
+  const { data } = await api.get(path, { params: { ...params, page: 1, pageSize: 100000 } })
+  return Array.isArray(data) ? data : (data.rows ?? [])
+}
+
 export function errMsg(e, fallback = '操作失败') {
   return e?.response?.data?.message || e?.response?.data?.title || fallback
 }
