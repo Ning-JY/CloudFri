@@ -15,14 +15,17 @@ public class ContractService
         decimal? Amount, string? AmountNote, DateOnly? SignDate, string? Status);
     public record LinkReq(int ProjectId, bool IsPrimary);
 
-    public async Task<object> ListAsync(string? q = null, string? type = null)
+    public async Task<object> ListAsync(string? q = null, string? type = null, int page = 1, int pageSize = 15)
     {
         var query = _db.Contracts.AsQueryable();
         if (!string.IsNullOrWhiteSpace(q))
             query = query.Where(x => x.Name.Contains(q) || x.No.Contains(q) || (x.PartyA != null && x.PartyA.Contains(q)));
         if (!string.IsNullOrEmpty(type)) query = query.Where(x => x.Type == type);
 
-        return await query.OrderByDescending(x => x.SignDate).ThenByDescending(x => x.Id)
+        page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 100000);
+        var total = await query.CountAsync();
+        var rows = await query.OrderByDescending(x => x.SignDate).ThenByDescending(x => x.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize)
             .Select(c => new
             {
                 c.Id, c.No, c.Name, c.Type, c.PartyA, c.Amount, c.AmountNote, c.SignDate, c.Status, c.CreatedBy, c.CreatedAt,
@@ -31,6 +34,7 @@ public class ContractService
                 Projects = _db.ProjectContracts.Where(pc => pc.ContractId == c.Id)
                     .Join(_db.Projects, pc => pc.ProjectId, p => p.Id, (pc, p) => p.Name).ToList()
             }).ToListAsync();
+        return new { rows, total };
     }
 
     /// <summary>合同详情：基本信息 + 附件 + 全部关联项目 + 该合同名下的收款；不存在返回 null。</summary>
@@ -60,7 +64,7 @@ public class ContractService
                               join p in _db.Projects on r.ProjectId equals p.Id
                               where r.ContractId == id
                               orderby r.Date
-                              select new { r.Id, r.ProjectId, ProjectCode = p.Code, ProjectName = p.Name, r.Date, r.Amount, r.Method, r.Handler, r.Note, r.InvoiceNo, r.IsReceived, r.ReceivedDate }).ToListAsync();
+                              select new { r.Id, r.ProjectId, ProjectCode = p.Code, ProjectName = p.Name, r.Date, r.Amount, r.Method, r.Handler, r.Note, r.InvoiceNo, r.InvoiceFileName, r.IsReceived, r.ReceivedDate }).ToListAsync();
 
         return new
         {

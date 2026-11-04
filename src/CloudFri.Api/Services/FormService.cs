@@ -21,12 +21,15 @@ public class FormService
             .ToListAsync();
     }
 
-    public async Task<object> RecordsAsync(int? templateId = null, string? q = null)
+    public async Task<object> RecordsAsync(int? templateId = null, string? q = null, int page = 1, int pageSize = 15)
     {
         var query = _db.FormRecords.AsQueryable();
         if (templateId != null) query = query.Where(x => x.TemplateId == templateId);
         if (!string.IsNullOrWhiteSpace(q)) query = query.Where(x => x.No.Contains(q) || (x.FilledByName != null && x.FilledByName.Contains(q)));
-        return await query.OrderByDescending(x => x.Id)
+        page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 100000);
+        var total = await query.CountAsync();
+        var rows = await query.OrderByDescending(x => x.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize)
             .Select(r => new
             {
                 r.Id, r.No, r.TemplateId,
@@ -34,6 +37,7 @@ public class FormService
                 TemplateKey = _db.FormTemplates.Where(t => t.Id == r.TemplateId).Select(t => t.Key).FirstOrDefault(),
                 r.DataJson, r.FilledByName, r.CreatedAt, r.UpdatedAt
             }).ToListAsync();
+        return new { rows, total };
     }
 
     /// <summary>新建记录：模板不存在时返回错误信息；成功返回生成的记录（含编号）。</summary>

@@ -13,14 +13,18 @@ public class LibraryService
 
     public record LibReq(string Name, string Category, string? Description, bool IsPinned);
 
-    public async Task<object> ListAsync(string? category = null, string? q = null)
+    public async Task<object> ListAsync(string? category = null, string? q = null, int page = 1, int pageSize = 15)
     {
         var query = _db.LibraryDocs.AsQueryable();
         if (!string.IsNullOrEmpty(category)) query = query.Where(x => x.Category == category);
         if (!string.IsNullOrWhiteSpace(q)) query = query.Where(x => x.Name.Contains(q));
-        return await query.OrderByDescending(x => x.IsPinned).ThenByDescending(x => x.UploadedAt)
+        page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 100000);
+        var total = await query.CountAsync();
+        var rows = await query.OrderByDescending(x => x.IsPinned).ThenByDescending(x => x.UploadedAt)
+            .Skip((page - 1) * pageSize).Take(pageSize)
             .Select(x => new { x.Id, x.Name, x.Category, x.Format, x.SizeBytes, x.UploadedBy, x.UploadedAt, x.IsPinned, x.Description })
             .ToListAsync();
+        return new { rows, total };
     }
 
     /// <summary>编辑资料信息（改名/改分类/描述/置顶），文件本身不变：不存在返回 null。</summary>

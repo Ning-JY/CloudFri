@@ -13,8 +13,8 @@ public class ProjectsController : ControllerBase
     public ProjectsController(ProjectService svc) => _svc = svc;
 
     [HttpGet]
-    public async Task<IActionResult> List(string? q = null, string? status = null, string? bizType = null, int? ownerId = null, int? year = null)
-        => Ok(await _svc.ListAsync(q, status, bizType, ownerId, year));
+    public async Task<IActionResult> List(string? q = null, string? status = null, string? bizType = null, int? ownerId = null, int? year = null, int page = 1, int pageSize = 15)
+        => Ok(await _svc.ListAsync(q, status, bizType, ownerId, year, page, pageSize));
 
     [HttpGet("{id:int}")]
     public async Task<IActionResult> Detail(int id)
@@ -97,6 +97,35 @@ public class ReceiptsController : ControllerBase
     public async Task<IActionResult> Delete(int projectId, int id)
     {
         var r = await _svc.DeleteAsync(projectId, id);
+        if (r == null) return NotFound();
+        return Ok(new { r.Id });
+    }
+
+    // ---------- 发票文件（挂开票记录：一份，重传替换） ----------
+
+    [HttpPost("{id:int}/invoice")]
+    [RequestSizeLimit(50_000_000)]
+    public async Task<IActionResult> UploadInvoice(int projectId, int id, IFormFile file)
+    {
+        if (file == null || file.Length == 0) return BadRequest(new { message = "文件为空" });
+        using var stream = file.OpenReadStream();
+        var r = await _svc.SaveInvoiceAsync(projectId, id, file.FileName, stream, file.Length);
+        if (r == null) return NotFound();
+        return Ok(new { r.Id, r.InvoiceFileName });
+    }
+
+    [HttpGet("{id:int}/invoice/download")]
+    public async Task<IActionResult> DownloadInvoice(int projectId, int id)
+    {
+        var r = await _svc.GetInvoiceAsync(projectId, id);
+        if (r == null || !System.IO.File.Exists(r.InvoiceStoredPath)) return NotFound();
+        return PhysicalFile(r.InvoiceStoredPath!, "application/octet-stream", r.InvoiceFileName ?? "invoice");
+    }
+
+    [HttpDelete("{id:int}/invoice")]
+    public async Task<IActionResult> DeleteInvoice(int projectId, int id)
+    {
+        var r = await _svc.DeleteInvoiceAsync(projectId, id);
         if (r == null) return NotFound();
         return Ok(new { r.Id });
     }

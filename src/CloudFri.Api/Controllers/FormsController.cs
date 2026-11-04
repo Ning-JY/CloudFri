@@ -16,8 +16,8 @@ public class FormsController : ControllerBase
     public async Task<IActionResult> Templates() => Ok(await _svc.TemplatesAsync());
 
     [HttpGet("records")]
-    public async Task<IActionResult> Records(int? templateId = null, string? q = null)
-        => Ok(await _svc.RecordsAsync(templateId, q));
+    public async Task<IActionResult> Records(int? templateId = null, string? q = null, int page = 1, int pageSize = 15)
+        => Ok(await _svc.RecordsAsync(templateId, q, page, pageSize));
 
     [HttpPost("records")]
     public async Task<IActionResult> Create(FormService.RecordReq req)

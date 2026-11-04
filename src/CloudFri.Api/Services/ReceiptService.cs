@@ -8,7 +8,8 @@ namespace CloudFri.Api.Services;
 public class ReceiptService
 {
     private readonly AppDbContext _db;
-    public ReceiptService(AppDbContext db) => _db = db;
+    private readonly FileStorage _storage;
+    public ReceiptService(AppDbContext db, FileStorage storage) { _db = db; _storage = storage; }
 
     public record ReceiptReq(DateOnly Date, decimal Amount, string? Method, string? Handler, string? Note, int? ContractId = null, string? InvoiceNo = null);
     public record ReceiptEditReq(DateOnly Date, decimal Amount, string? Method, string? Handler, string? Note, int? ContractId = null, string? InvoiceNo = null, bool IsReceived = false, DateOnly? ReceivedDate = null);
@@ -70,13 +71,53 @@ public class ReceiptService
         return r;
     }
 
-    /// <summary>删除开票记录：不存在返回 null。</summary>
+    /// <summary>删除开票记录（连带发票物理文件）：不存在返回 null。</summary>
     public async Task<Receipt?> DeleteAsync(int projectId, int id)
     {
         var r = await _db.Receipts.FirstOrDefaultAsync(x => x.Id == id && x.ProjectId == projectId);
         if (r == null) return null;
+        var invoicePath = r.InvoiceStoredPath;
         _db.Receipts.Remove(r);
         await _db.SaveChangesAsync();
+        if (invoicePath != null) FileStorage.TryDeletePhysical(invoicePath);
+        return r;
+    }
+
+    // ---------- 发票文件（挂在开票记录上，一条记录一份，重传替换） ----------
+
+    /// <summary>上传/替换发票文件：记录不存在返回 null。</summary>
+    public async Task<Receipt?> SaveInvoiceAsync(int projectId, int id, string fileName, Stream content, long size)
+    {
+        var r = await _db.Receipts.FirstOrDefaultAsync(x => x.Id == id && x.ProjectId == projectId);
+        if (r == null) return null;
+        var oldPath = r.InvoiceStoredPath;
+        var stored = await _storage.SaveAsync(content, fileName, "projects", projectId.ToString(), "invoices");
+        r.InvoiceFileName = fileName;
+        r.InvoiceStoredPath = stored;
+        r.InvoiceSizeBytes = size;
+        await _db.SaveChangesAsync();
+        if (oldPath != null && oldPath != stored) FileStorage.TryDeletePhysical(oldPath);
+        return r;
+    }
+
+    /// <summary>取记录的发票信息（供下载）：无记录或未上传发票返回 null。</summary>
+    public async Task<Receipt?> GetInvoiceAsync(int projectId, int id)
+    {
+        var r = await _db.Receipts.FirstOrDefaultAsync(x => x.Id == id && x.ProjectId == projectId);
+        return r?.InvoiceStoredPath != null ? r : null;
+    }
+
+    /// <summary>删除发票文件（记录保留、清空发票字段）：不存在返回 null。</summary>
+    public async Task<Receipt?> DeleteInvoiceAsync(int projectId, int id)
+    {
+        var r = await _db.Receipts.FirstOrDefaultAsync(x => x.Id == id && x.ProjectId == projectId);
+        if (r == null) return null;
+        var oldPath = r.InvoiceStoredPath;
+        r.InvoiceFileName = null;
+        r.InvoiceStoredPath = null;
+        r.InvoiceSizeBytes = null;
+        await _db.SaveChangesAsync();
+        if (oldPath != null) FileStorage.TryDeletePhysical(oldPath);
         return r;
     }
 }

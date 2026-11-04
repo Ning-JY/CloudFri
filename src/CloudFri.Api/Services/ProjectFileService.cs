@@ -148,7 +148,7 @@ public class ProjectFileService
             if (proj == null) return (null, null);
             var wan = Math.Round(totalYuan / 10000m, 2);
             string? field = null;
-            if (proj.BizType is "结算审核" or "竣工决算")
+            if (proj.BizType is "结算审核" or "预算评审")
             {
                 if (proj.ApprovedAmount == null) { proj.ApprovedAmount = wan; field = "审定金额"; }
             }
@@ -158,8 +158,6 @@ public class ProjectFileService
                 field = proj.BizType switch
                 {
                     "预算编制" => "预算金额",
-                    "预算评审" => "预算金额",
-                    "清单控制价" => "控制价金额",
                     "跟踪审计" or "全过程咨询" => "建安造价",
                     _ => "送审金额"
                 };

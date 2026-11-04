@@ -19,7 +19,8 @@ public class ProjectService
 
     public record TeamItem(int MemberId, string Role, decimal Share, string? Duty = null);
 
-    public async Task<object> ListAsync(string? q = null, string? status = null, string? bizType = null, int? ownerId = null, int? year = null)
+    /// <summary>台账列表（服务端分页）：rows 为当前页，total 为筛选后总数，sums 为筛选后全量合计（造价口径与前端 priceOf 一致）。</summary>
+    public async Task<object> ListAsync(string? q = null, string? status = null, string? bizType = null, int? ownerId = null, int? year = null, int page = 1, int pageSize = 15)
     {
         var query = _db.Projects.AsQueryable();
         if (!string.IsNullOrWhiteSpace(q))
@@ -29,7 +30,25 @@ public class ProjectService
         if (ownerId != null) query = query.Where(x => x.OwnerMemberId == ownerId);
         if (year != null) query = query.Where(x => x.AcceptedDate.HasValue && x.AcceptedDate.Value.Year == year.Value);
 
-        return await query.OrderByDescending(x => x.AcceptedDate).ThenByDescending(x => x.Id)
+        page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 100000);
+        var total = await query.CountAsync();
+
+        // 合计按筛选后全量算（不能只统计当前页）：轻量投影取金额字段，造价口径与前端 priceOf 保持一致
+        var amounts = await query.Select(x => new { x.Id, x.BizType, x.SubmitAmount, x.ApprovedAmount, x.Fee }).ToListAsync();
+        var priceOf = (string t, decimal? submit, decimal? approved) =>
+            t is "结算审核" or "预算评审" ? (approved ?? submit) : submit;
+        var ids = amounts.Select(a => a.Id).ToList();
+        var receivedSum = await _db.Receipts.Where(r => ids.Contains(r.ProjectId) && r.IsReceived).SumAsync(r => (decimal?)r.Amount) ?? 0;
+        var sums = new
+        {
+            Count = total,
+            Price = amounts.Sum(a => priceOf(a.BizType, a.SubmitAmount, a.ApprovedAmount) ?? 0),
+            Fee = amounts.Sum(a => a.Fee),
+            Received = receivedSum
+        };
+
+        var rows = await query.OrderByDescending(x => x.AcceptedDate).ThenByDescending(x => x.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize)
             .Select(x => new
             {
                 x.Id, x.Code, x.Name, x.Client, x.BizType, x.Status, x.OwnerMemberId,
@@ -37,6 +56,7 @@ public class ProjectService
                 Received = _db.Receipts.Where(r => r.ProjectId == x.Id && r.IsReceived).Sum(r => (decimal?)r.Amount) ?? 0,
                 OwnerName = _db.Members.Where(m => m.Id == x.OwnerMemberId).Select(m => m.Name).FirstOrDefault()
             }).ToListAsync();
+        return new { rows, total, sums };
     }
 
     /// <summary>项目详情聚合：不存在返回 null。</summary>
@@ -80,7 +100,7 @@ public class ProjectService
                               from c in gj.DefaultIfEmpty()
                               select new
                               {
-                                  r.Id, r.Date, r.Amount, r.Method, r.Handler, r.Note, r.ContractId, r.InvoiceNo, r.IsReceived, r.ReceivedDate,
+                                  r.Id, r.Date, r.Amount, r.Method, r.Handler, r.Note, r.ContractId, r.InvoiceNo, r.InvoiceFileName, r.IsReceived, r.ReceivedDate,
                                   ContractNo = c != null ? c.No : null,
                                   ContractName = c != null ? c.Name : null
                               }).ToListAsync();
@@ -177,6 +197,8 @@ public class ProjectService
         if (p == null) return null;
         var files = await _db.ProjectFiles.Where(x => x.ProjectId == id).ToListAsync();
         var docs = await _db.ProjectDocs.Where(x => x.ProjectId == id).ToListAsync();
+        var invoicePaths = await _db.Receipts.Where(x => x.ProjectId == id && x.InvoiceStoredPath != null)
+            .Select(x => x.InvoiceStoredPath!).ToListAsync();
         var fileIds = files.Select(f => f.Id).ToList();
         var docIds = docs.Select(x => x.Id).ToList();
         _db.GcfxParses.RemoveRange(_db.GcfxParses.Where(g =>
@@ -192,6 +214,7 @@ public class ProjectService
         await _db.SaveChangesAsync();
         foreach (var f in files) FileStorage.TryDeletePhysical(f.StoredPath);
         foreach (var d in docs) FileStorage.TryDeletePhysical(d.StoredPath);
+        foreach (var ip in invoicePaths) FileStorage.TryDeletePhysical(ip);
         return p;
     }
 

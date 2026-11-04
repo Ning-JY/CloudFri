@@ -618,7 +618,16 @@ namespace CloudFri.Api.Data.Migrations
                     b.Property<string>("Handler")
                         .HasColumnType("longtext");
 
+                    b.Property<string>("InvoiceFileName")
+                        .HasColumnType("longtext");
+
                     b.Property<string>("InvoiceNo")
+                        .HasColumnType("longtext");
+
+                    b.Property<long?>("InvoiceSizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("InvoiceStoredPath")
                         .HasColumnType("longtext");
 
                     b.Property<bool>("IsReceived")

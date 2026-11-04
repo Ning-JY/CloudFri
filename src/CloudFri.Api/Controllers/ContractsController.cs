@@ -16,8 +16,8 @@ public class ContractsController : ControllerBase
         User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value ?? "";
 
     [HttpGet]
-    public async Task<IActionResult> List(string? q = null, string? type = null)
-        => Ok(await _svc.ListAsync(q, type));
+    public async Task<IActionResult> List(string? q = null, string? type = null, int page = 1, int pageSize = 15)
+        => Ok(await _svc.ListAsync(q, type, page, pageSize));
 
     /// <summary>合同详情：基本信息 + 附件 + 全部关联项目 + 该合同名下的收款（Receipt.ContractId 标记）。</summary>
     [HttpGet("{id:int}")]
@@ -112,10 +112,10 @@ public class FeesController : ControllerBase
 
     /// <summary>收费台账：每项目的应收/已收/待收与最近收款。</summary>
     [HttpGet]
-    public async Task<IActionResult> Overview() => Ok(await _svc.OverviewAsync());
+    public async Task<IActionResult> Overview(int page = 1, int pageSize = 15) => Ok(await _svc.OverviewAsync(page, pageSize));
 
     /// <summary>收款明细多维查看：可按项目、按合同筛选，或按项目名/合同号搜索。</summary>
     [HttpGet("receipts")]
-    public async Task<IActionResult> Receipts(int? projectId = null, int? contractId = null, string? q = null)
-        => Ok(await _svc.ReceiptsAsync(projectId, contractId, q));
+    public async Task<IActionResult> Receipts(int? projectId = null, int? contractId = null, string? q = null, int page = 1, int pageSize = 15)
+        => Ok(await _svc.ReceiptsAsync(projectId, contractId, q, page, pageSize));
 }

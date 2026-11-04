@@ -132,8 +132,8 @@ public class LibraryController : ControllerBase
     public LibraryController(LibraryService svc) => _svc = svc;
 
     [HttpGet]
-    public async Task<IActionResult> List(string? category = null, string? q = null)
-        => Ok(await _svc.ListAsync(category, q));
+    public async Task<IActionResult> List(string? category = null, string? q = null, int page = 1, int pageSize = 15)
+        => Ok(await _svc.ListAsync(category, q, page, pageSize));
 
     /// <summary>编辑资料信息（改名/改分类/描述/置顶），文件本身不变。</summary>
     [HttpPut("{id:int}")]
