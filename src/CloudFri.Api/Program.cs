@@ -29,6 +29,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     });
 builder.Services.AddAuthorization();
 
+builder.Services.AddScoped<FormService>();
+builder.Services.AddScoped<StatsService>();
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 builder.Services.AddCors(opt => opt.AddPolicy("dev", p => p.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
