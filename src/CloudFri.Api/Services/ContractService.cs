@@ -133,10 +133,7 @@ public class ContractService
     public async Task<ContractFile?> SaveFileAsync(int id, string fileName, Stream content, long size, string uploadedBy)
     {
         if (!await _db.Contracts.AnyAsync(x => x.Id == id)) return null;
-        var dir = Path.Combine(_storage.Root, "contracts", id.ToString());
-        Directory.CreateDirectory(dir);
-        var stored = Path.Combine(dir, Guid.NewGuid().ToString("N") + Path.GetExtension(fileName));
-        using (var fs = File.Create(stored)) await content.CopyToAsync(fs);
+        var stored = await _storage.SaveAsync(content, fileName, "contracts", id.ToString());
         var cf = new ContractFile
         {
             ContractId = id, FileName = fileName, StoredPath = stored,

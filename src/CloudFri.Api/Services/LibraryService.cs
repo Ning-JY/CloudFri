@@ -38,10 +38,7 @@ public class LibraryService
     /// <summary>上传资料到存储区并落库。</summary>
     public async Task<LibraryDoc> UploadAsync(string category, string? name, string fileName, Stream content, long size, string userName)
     {
-        var dir = Path.Combine(_storage.Root, "library");
-        Directory.CreateDirectory(dir);
-        var stored = Path.Combine(dir, Guid.NewGuid().ToString("N") + Path.GetExtension(fileName));
-        using (var fs = File.Create(stored)) await content.CopyToAsync(fs);
+        var stored = await _storage.SaveAsync(content, fileName, "library");
         var doc = new LibraryDoc
         {
             Name = string.IsNullOrWhiteSpace(name) ? Path.GetFileNameWithoutExtension(fileName) : name,

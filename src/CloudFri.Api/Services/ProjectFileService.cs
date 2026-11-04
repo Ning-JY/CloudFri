@@ -17,16 +17,6 @@ public class ProjectFileService
 
     public record DocCatReq(string Category);
 
-    private string SaveUpload(int projectId, string kind, string fileName, Stream content)
-    {
-        var dir = Path.Combine(_storage.Root, "projects", projectId.ToString(), kind);
-        Directory.CreateDirectory(dir);
-        var ext = Path.GetExtension(fileName);
-        var stored = Path.Combine(dir, Guid.NewGuid().ToString("N") + ext);
-        using (var fs = File.Create(stored)) content.CopyTo(fs);
-        return stored;
-    }
-
     private static string ParseNote(GcfxService.GcfxResult r)
     {
         var fee = r.Units.Any(u => u.Total.HasValue)
@@ -119,7 +109,7 @@ public class ProjectFileService
             return (null, null, null, null, "成果分类不正确", false);
 
         var set = await EnsureCurrentSetAsync(projectId, userName);
-        var stored = SaveUpload(projectId, "deliverables", fileName, content);
+        var stored = await _storage.SaveAsync(content, fileName, "projects", projectId.ToString(), "deliverables");
         var maxVer = await _db.ProjectFiles
             .Where(f => f.ProjectId == projectId && f.Category == category && f.SetId == set.Id)
             .MaxAsync(f => (int?)f.Version) ?? 0;
@@ -219,7 +209,7 @@ public class ProjectFileService
         UploadDocAsync(int projectId, string category, string fileName, Stream content, long size, string userName)
     {
         if (!await _db.Projects.AnyAsync(x => x.Id == projectId)) return (null, null, true);
-        var stored = SaveUpload(projectId, "docs", fileName, content);
+        var stored = await _storage.SaveAsync(content, fileName, "projects", projectId.ToString(), "docs");
         var doc = new ProjectDoc
         {
             ProjectId = projectId, Category = category, FileName = fileName,
