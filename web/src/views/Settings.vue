@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, h } from 'vue'
+import { ref, computed, onMounted, h, nextTick } from 'vue'
 import { NButton, NTag, useMessage, useDialog } from 'naive-ui'
 import api, { errMsg } from '../api'
 import { avatarFor, iconBtn, AVATAR_PRESETS } from '../utils'
@@ -89,10 +89,38 @@ async function toggleDept(d) {
   const { data } = await api.post(`/departments/${d.id}/toggle-active`)
   message.success(data.isActive ? '已启用' : '已停用'); loadAll()
 }
+// 部门成员列表：点成员数打开弹窗，弹窗里点成员 → 跳到成员名单并定位高亮该行
+const showDeptMembers = ref(false)
+const deptTarget = ref(null)
+const deptMembersList = computed(() => {
+  if (!deptTarget.value) return []
+  return members.value
+    .filter(m => (m.departments || []).some(d => d.id === deptTarget.value.id))
+    .map(m => ({ m, link: m.departments.find(d => d.id === deptTarget.value.id) }))
+    .sort((a, b) => (b.link.isPrimary - a.link.isPrimary) || (a.m.sort - b.m.sort))
+})
+function openDeptMembers(d) { deptTarget.value = d; showDeptMembers.value = true }
+const highlightId = ref(null)
+function memberRowProps(row) {
+  return { 'data-mid': row.id, class: row.id === highlightId.value ? 'row-flash' : '' }
+}
+function gotoMember(m) {
+  showDeptMembers.value = false
+  tab.value = 'members'
+  const idx = members.value.findIndex(x => x.id === m.id)
+  if (idx >= 0) pagerMembers.page.value = Math.floor(idx / pagerMembers.pageSize.value) + 1
+  highlightId.value = m.id
+  nextTick(() => {
+    setTimeout(() => {
+      document.querySelector(`[data-mid="${m.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }, 80)
+    setTimeout(() => { if (highlightId.value === m.id) highlightId.value = null }, 2800)
+  })
+}
 const DEPT_COLUMNS = [
   { title: '部门名称', key: 'name', render: (r) => h('b', r.name) },
   { title: '排序', key: 'sort', width: 80 },
-  { title: '成员数', key: 'memberCount', width: 90, render: (r) => r.memberCount + ' 人' },
+  { title: '成员数', key: 'memberCount', width: 110, render: (r) => h(NButton, { text: true, type: 'primary', size: 'small', onClick: () => openDeptMembers(r) }, () => r.memberCount + ' 人 ›') },
   { title: '状态', key: 'isActive', width: 90, exportValue: (r) => r.isActive ? '启用' : '已停用', render: (r) => h(NTag, { size: 'small', type: r.isActive ? 'success' : 'default', bordered: false }, () => r.isActive ? '启用' : '已停用') },
   ...(auth.isAdmin ? [{ title: '操作', key: 'act', width: 110, exportValue: () => '', render: (r) => h('div', { style: 'display:flex' }, [
     iconBtn('pencil', 'green', '编辑', () => openDept(r)),
@@ -208,7 +236,7 @@ const userColumns = computed(() => USER_COLUMNS.filter(c => userVisibleKeys.valu
       <div class="card-h"><h3>成员名单</h3><div class="sp"></div><span class="small faint">用于项目负责人与团队分工选择</span>
         <TableTools v-model="memberVisibleKeys" :cols="MEMBER_COLUMNS" :rows="members" filename="成员名单" storage-key="members" />
         <n-button v-if="auth.isAdmin" type="primary" size="small" @click="openMember(null)">+ 新增成员</n-button></div>
-      <n-data-table table-layout="fixed" :columns="memberColumns" :data="pagedMembers" :bordered="false" :pagination="false" />
+      <n-data-table table-layout="fixed" :columns="memberColumns" :data="pagedMembers" :bordered="false" :pagination="false" :row-props="memberRowProps" />
       <Pager v-model:page="pagerMembers.page.value" v-model:page-size="pagerMembers.pageSize.value" :total="members.length" />
     </div>
 
@@ -295,6 +323,20 @@ const userColumns = computed(() => USER_COLUMNS.filter(c => userVisibleKeys.valu
       </div></template>
     </n-modal>
 
+    <n-modal v-model:show="showDeptMembers" preset="card" :title="(deptTarget?.name || '') + ' · 成员'" style="width:460px;border-radius:16px">
+      <div class="small faint" style="margin-bottom:8px">点击成员可跳转到成员名单中的位置</div>
+      <div v-for="({ m, link }) in deptMembersList" :key="m.id" class="dict-row dept-member-row" @click="gotoMember(m)">
+        <img :src="avatarFor(m)" style="width:30px;height:30px;border-radius:50%;object-fit:cover" />
+        <b style="font-size:13.5px">{{ m.name }}</b>
+        <n-tag v-if="link.isPrimary" size="tiny" type="success" :bordered="false">主部门</n-tag>
+        <n-tag v-if="!m.isActive" size="tiny" :bordered="false">已停用</n-tag>
+        <span style="flex:1"></span>
+        <span class="small faint num">{{ m.phone || '' }}</span>
+        <span class="dept-go">›</span>
+      </div>
+      <div v-if="!deptMembersList.length" class="faint small" style="padding:10px 0">该部门暂无成员</div>
+    </n-modal>
+
     <n-modal v-model:show="showDict" preset="card" title="添加字典项" style="width:400px;border-radius:16px">
       <n-form label-placement="top">
         <n-form-item :label="GROUP_NAMES[df.group] || df.group"><n-input v-model:value="df.name" placeholder="名称" /></n-form-item>
@@ -338,5 +380,9 @@ const userColumns = computed(() => USER_COLUMNS.filter(c => userVisibleKeys.valu
 <style scoped>
 .dict-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 8px; font-size: 13px; }
 .dict-row:hover { background: #f2f6f2; }
+.dept-member-row { cursor: pointer; padding: 7px 8px; }
+.dept-member-row .dept-go { color: var(--faint, #9db3a4); font-size: 16px; line-height: 1; }
+:deep(.row-flash td) { animation: rowFlash 2.8s ease-out; }
+@keyframes rowFlash { 0%, 55% { background: rgba(64, 152, 104, .18); } 100% { background: transparent; } }
 .dict-row .grip { width: 15px; height: 15px; color: #b3beb5; cursor: grab; flex: 0 0 15px; }
 </style>
