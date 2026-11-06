@@ -23,6 +23,8 @@ public class AppDbContext : DbContext
     public DbSet<FormRecord> FormRecords => Set<FormRecord>();
     public DbSet<LibraryDoc> LibraryDocs => Set<LibraryDoc>();
     public DbSet<DictItem> DictItems => Set<DictItem>();
+    public DbSet<Department> Departments => Set<Department>();
+    public DbSet<MemberDepartment> MemberDepartments => Set<MemberDepartment>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -32,6 +34,8 @@ public class AppDbContext : DbContext
         b.Entity<FormTemplate>().HasIndex(x => x.Key).IsUnique();
         b.Entity<ProjectContract>().HasIndex(x => new { x.ProjectId, x.ContractId }).IsUnique();
         b.Entity<ProjectMember>().HasIndex(x => new { x.ProjectId, x.MemberId }).IsUnique();
+        b.Entity<Department>().HasIndex(x => x.Name).IsUnique();
+        b.Entity<MemberDepartment>().HasIndex(x => new { x.MemberId, x.DepartmentId }).IsUnique();
 
         b.Entity<Project>().Property(x => x.SubmitAmount).HasPrecision(18, 2);
         b.Entity<Project>().Property(x => x.ApprovedAmount).HasPrecision(18, 2);

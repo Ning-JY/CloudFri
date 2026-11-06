@@ -55,6 +55,47 @@ public class MembersController : ControllerBase
 
 [Authorize]
 [ApiController]
+[Route("api/departments")]
+public class DepartmentsController : ControllerBase
+{
+    private readonly DepartmentService _svc;
+    public DepartmentsController(DepartmentService svc) => _svc = svc;
+
+    [HttpGet]
+    public async Task<IActionResult> List(bool includeInactive = false)
+        => Ok(await _svc.ListAsync(includeInactive));
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost]
+    public async Task<IActionResult> Create(DepartmentService.DepartmentReq req)
+    {
+        var (d, error) = await _svc.CreateAsync(req);
+        if (error != null) return BadRequest(new { message = error });
+        return Ok(new { d!.Id });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPut("{id:int}")]
+    public async Task<IActionResult> Update(int id, DepartmentService.DepartmentReq req)
+    {
+        var (d, error) = await _svc.UpdateAsync(id, req);
+        if (error != null) return BadRequest(new { message = error });
+        if (d == null) return NotFound();
+        return Ok(new { d.Id });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("{id:int}/toggle-active")]
+    public async Task<IActionResult> ToggleActive(int id)
+    {
+        var d = await _svc.ToggleActiveAsync(id);
+        if (d == null) return NotFound();
+        return Ok(new { d.Id, d.IsActive });
+    }
+}
+
+[Authorize]
+[ApiController]
 [Route("api/dicts")]
 public class DictsController : ControllerBase
 {

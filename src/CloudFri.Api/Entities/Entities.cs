@@ -23,8 +23,6 @@ public class Member
     public string Name { get; set; } = "";
     public string Gender { get; set; } = "M";
     public string? Phone { get; set; }
-    /// <summary>部门（当前取值：工程咨询事业部 / 协作人员）。</summary>
-    public string? Department { get; set; }
     public string? Remark { get; set; }
     public string? AvatarPath { get; set; }
     public bool IsActive { get; set; } = true;
@@ -235,6 +233,25 @@ public class LibraryDoc
     public long SizeBytes { get; set; }
     public string? UploadedBy { get; set; }
     public DateTime UploadedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>部门（可维护）。成员与部门多对多（MemberDepartment），每名成员至多一个主部门。</summary>
+public class Department
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public int Sort { get; set; }
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>成员-部门关联。IsPrimary 标记主部门（每名成员至多一条为 true，业务层保证）。</summary>
+public class MemberDepartment
+{
+    public int Id { get; set; }
+    public int MemberId { get; set; }
+    public int DepartmentId { get; set; }
+    public bool IsPrimary { get; set; }
 }
 
 /// <summary>字典项（业务类型、状态、分类等可维护枚举）。</summary>

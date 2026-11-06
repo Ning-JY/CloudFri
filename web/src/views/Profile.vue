@@ -63,7 +63,7 @@ onMounted(load)
       <template v-if="member">
         <div class="prow"><span>姓名</span><b>{{ member.name }}</b></div>
         <div class="prow"><span>性别</span><b>{{ member.gender === 'F' ? '女' : '男' }}</b></div>
-        <div class="prow"><span>部门</span><b>{{ member.department || '—' }}</b></div>
+        <div class="prow"><span>部门</span><b>{{ member.departments && member.departments.length ? member.departments.map(d => d.isPrimary ? d.name + '（主）' : d.name).join('、') : (member.department || '—') }}</b></div>
         <div class="prow"><span>电话</span><b class="num">{{ member.phone || '—' }}</b></div>
         <div class="prow"><span>备注</span><b style="white-space:pre-wrap">{{ member.remark || '—' }}</b></div>
       </template>

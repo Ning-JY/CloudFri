@@ -32,6 +32,7 @@ builder.Services.AddAuthorization();
 builder.Services.AddScoped<FormService>();
 builder.Services.AddScoped<StatsService>();
 builder.Services.AddScoped<MemberService>();
+builder.Services.AddScoped<DepartmentService>();
 builder.Services.AddScoped<DictService>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<AuthService>();

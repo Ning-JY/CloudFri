@@ -35,6 +35,12 @@ public static class SeedData
                 db.Members.Add(new Member { Name = people[i].Name, Gender = people[i].Gender, Sort = i + 1 });
         }
 
+        if (!await db.Departments.AnyAsync())
+        {
+            db.Departments.Add(new Department { Name = "工程咨询事业部", Sort = 1 });
+            db.Departments.Add(new Department { Name = "协作人员", Sort = 2 });
+        }
+
         if (!await db.DictItems.AnyAsync())
         {
             var groups = new Dictionary<string, string[]>

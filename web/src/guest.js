@@ -23,10 +23,14 @@ export function resetGuestDb() {
   seq = 1000
   db = {
     displayName: '访客',
+    departments: [
+      { id: 1, name: '工程咨询事业部', sort: 1, isActive: true },
+      { id: 2, name: '协作人员', sort: 2, isActive: true }
+    ],
     members: [
-      { id: 1, name: '演示负责人', gender: 'M', phone: '', department: '工程咨询事业部', remark: '', avatarPath: null, isActive: true, sort: 1 },
-      { id: 2, name: '演示成员甲', gender: 'F', phone: '', department: '工程咨询事业部', remark: '', avatarPath: null, isActive: true, sort: 2 },
-      { id: 3, name: '演示成员乙', gender: 'M', phone: '', department: '协作人员', remark: '', avatarPath: null, isActive: true, sort: 3 }
+      { id: 1, name: '演示负责人', gender: 'M', phone: '', departmentIds: [1, 2], primaryDepartmentId: 1, departments: [{ id: 1, name: '工程咨询事业部', isActive: true, isPrimary: true }, { id: 2, name: '协作人员', isActive: true, isPrimary: false }], department: '工程咨询事业部', remark: '', avatarPath: null, isActive: true, sort: 1 },
+      { id: 2, name: '演示成员甲', gender: 'F', phone: '', departmentIds: [1], primaryDepartmentId: 1, departments: [{ id: 1, name: '工程咨询事业部', isActive: true, isPrimary: true }], department: '工程咨询事业部', remark: '', avatarPath: null, isActive: true, sort: 2 },
+      { id: 3, name: '演示成员乙', gender: 'M', phone: '', departmentIds: [2], primaryDepartmentId: 2, departments: [{ id: 2, name: '协作人员', isActive: true, isPrimary: true }], department: '协作人员', remark: '', avatarPath: null, isActive: true, sort: 3 }
     ],
     dicts: Object.entries(DICT_FALLBACK).flatMap(([group, names]) => names.map((name, i) => ({ id: nid(), group, name, sort: i + 1, isActive: true }))),
     projects: [],       // { ..., team: [{memberId, role, duty, share}] }
@@ -219,12 +223,32 @@ export function guestAdapter(config) {
   if ((m = M(/^\/dicts\/(\d+)$/)) && method === 'put') { const d = db.dicts.find(x => x.id === +m[1]); if (d) Object.assign(d, { name: body.name, sort: body.sort }); return J({ id: +m[1] }) }
   if ((m = M(/^\/dicts\/(\d+)$/)) && method === 'delete') { db.dicts = db.dicts.filter(x => x.id !== +m[1]); return J({ id: +m[1] }) }
   if (path === '/dicts/reorder' && method === 'post') return J({ ok: true })
+  if (path === '/departments' && method === 'get') {
+    const all = params.includeInactive === 'true' || params.includeInactive === true
+    const rows = [...db.departments].filter(d => all || d.isActive).sort((a, b) => a.sort - b.sort)
+      .map(d => ({ ...d, memberCount: db.members.filter(x => x.isActive && (x.departments || []).some(dd => dd.id === d.id)).length }))
+    return J(rows)
+  }
+  if (path === '/departments' && method === 'post') { const d = { id: nid(), name: body.name, sort: body.sort ?? 99, isActive: true }; db.departments.push(d); return J({ id: d.id }) }
+  if ((m = M(/^\/departments\/(\d+)$/)) && method === 'put') { const d = db.departments.find(x => x.id === +m[1]); if (d) Object.assign(d, { name: body.name, sort: body.sort }); return J({ id: +m[1] }) }
+  if ((m = M(/^\/departments\/(\d+)\/toggle-active$/)) && method === 'post') { const d = db.departments.find(x => x.id === +m[1]); if (d) d.isActive = !d.isActive; return J({ id: +m[1], isActive: d ? d.isActive : true }) }
+  // 成员部门形状：按 departmentIds/primaryDepartmentId 重算 departments 明细与主部门名（与后端投影一致）
+  const shapeDepts = (mm) => {
+    const ids = mm.departmentIds || []
+    const primary = ids.includes(mm.primaryDepartmentId) ? mm.primaryDepartmentId : (ids[0] ?? null)
+    mm.primaryDepartmentId = primary
+    mm.departments = ids.map(id => db.departments.find(d => d.id === id)).filter(Boolean)
+      .map(d => ({ id: d.id, name: d.name, isActive: d.isActive, isPrimary: d.id === primary }))
+      .sort((a, b) => (b.isPrimary - a.isPrimary))
+    mm.department = mm.departments.find(d => d.isPrimary)?.name || null
+    return mm
+  }
   if (path === '/members' && method === 'get') {
     const rows = params.includeInactive === 'true' || params.includeInactive === true ? db.members : db.members.filter(x => x.isActive)
     return J([...rows].sort((a, b) => a.sort - b.sort))
   }
-  if (path === '/members' && method === 'post') { const mm = { id: nid(), isActive: true, sort: db.members.length + 1, avatarPath: null, ...body }; db.members.push(mm); return J({ id: mm.id }) }
-  if ((m = M(/^\/members\/(\d+)$/)) && method === 'put') { const mm = memberOf(+m[1]); if (mm) Object.assign(mm, body); return J({ id: +m[1] }) }
+  if (path === '/members' && method === 'post') { const mm = shapeDepts({ id: nid(), isActive: true, sort: db.members.length + 1, avatarPath: null, ...body }); db.members.push(mm); return J({ id: mm.id }) }
+  if ((m = M(/^\/members\/(\d+)$/)) && method === 'put') { const mm = memberOf(+m[1]); if (mm) { Object.assign(mm, body); shapeDepts(mm) } return J({ id: +m[1] }) }
   if ((m = M(/^\/members\/(\d+)\/toggle-active$/)) && method === 'post') { const mm = memberOf(+m[1]); if (mm) mm.isActive = !mm.isActive; return J({ id: +m[1] }) }
   if (path === '/users' && method === 'get') return J([{ id: 0, userName: 'guest', displayName: db.displayName, role: 'Member', memberId: null, isActive: true, createdAt: nowIso(), lastLoginAt: nowIso(), lastLoginIp: '—' }])
   if (path.startsWith('/users')) return J({ id: 0 })

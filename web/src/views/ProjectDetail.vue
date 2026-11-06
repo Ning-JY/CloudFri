@@ -439,12 +439,43 @@ const showRecEdit = ref(false)
 const editRecRow = ref(null)
 function openRecEdit(r) { editRecRow.value = r; showRecEdit.value = true }
 
+// 发票文件（行内直接操作：上传/重传走共用 UploadBtn，后端同一端点覆盖替换并删旧文件）
+async function uploadInvoice(r, file, onProgress) {
+  const fd = new FormData()
+  fd.append('file', file)
+  const { data } = await api.post(`/projects/${id}/receipts/${r.id}/invoice`, fd, { onUploadProgress: (e) => { if (e.total) onProgress(Math.round(e.loaded / e.total * 100)) } })
+  return data
+}
+async function downloadInvoice(r) {
+  const { data } = await api.get(`/projects/${id}/receipts/${r.id}/invoice/download`, { responseType: 'blob' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(data)
+  a.download = r.invoiceFileName || 'invoice'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 800)
+}
+// 发票文件图标（按扩展名着色：PDF 红 / 图片绿 / 其他灰）
+function invoiceIcon(name) {
+  const ext = (name.split('.').pop() || '').toLowerCase()
+  const color = ext === 'pdf' ? '#d64545' : ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'].includes(ext) ? '#3d9970' : '#7a8a7d'
+  return h('span', { title: name, style: 'display:inline-flex;flex:0 0 auto' }, [
+    h('svg', { viewBox: '0 0 24 24', width: 17, height: 17, fill: 'none', stroke: color, 'stroke-width': 1.9, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, [
+      h('path', { d: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z' }),
+      h('polyline', { points: '14 2 14 8 20 8' })
+    ])
+  ])
+}
+
 const RECEIPT_COLUMNS = [
   { title: '开票日期', key: 'date', width: 102 },
   { title: '发票号', key: 'invoiceNo', width: 128, ellipsis: { tooltip: true }, render: (r) => r.invoiceNo || h('span', { class: 'faint' }, '—') },
-  { title: '发票文件', key: 'invoiceFile', width: 72, exportValue: (r) => r.invoiceFileName || '', render: (r) => r.invoiceFileName ? iconBtn('clip', 'violet', '预览发票：' + r.invoiceFileName, () => previewRef.value?.open(`/projects/${id}/receipts/${r.id}/invoice/download`, r.invoiceFileName)) : h('span', { class: 'faint' }, '—') },
+  { title: '发票文件', key: 'invoiceFile', width: 168, exportValue: (r) => r.invoiceFileName || '', render: (r) => h('span', { style: 'display:inline-flex;align-items:center;gap:2px' }, [
+      r.invoiceFileName ? invoiceIcon(r.invoiceFileName) : null,
+      r.invoiceFileName ? iconBtn('eye', 'blue', '预览发票', () => previewRef.value?.open(`/projects/${id}/receipts/${r.id}/invoice/download`, r.invoiceFileName)) : null,
+      r.invoiceFileName ? iconBtn('download', 'slate', '下载发票', () => downloadInvoice(r)) : null,
+      h(UploadBtn, { size: 'tiny', ghost: true, silent: true, label: r.invoiceFileName ? '重传' : '上传', upload: (f, p) => uploadInvoice(r, f, p), onDone: () => load() })
+    ]) },
   { title: thUnit('金额'), titleText: '金额（万元）', key: 'amount', align: 'right', render: (r) => fmt(r.amount) },
-  { title: '所属合同', key: 'contractNo', width: 120, render: (r) => r.contractNo ? h('span', { title: r.contractName || '' }, r.contractNo) : h('span', { class: 'faint' }, '未指定') },
   { title: '状态', key: 'isReceived', width: 148, exportValue: (r) => r.isReceived ? '已收款 · ' + (r.receivedDate || '') : '已开票 · 待收款', render: (r) => r.isReceived
       ? h(NTag, { size: 'small', type: 'success', bordered: false }, () => '已收款 · ' + (r.receivedDate || ''))
       : h(NTag, { size: 'small', type: 'warning', bordered: false }, () => '已开票 · 待收款') },
@@ -455,7 +486,8 @@ const RECEIPT_COLUMNS = [
       iconBtn('trash', 'red', '删除', () => delReceipt(r.id))
     ]) }
 ]
-const receiptVisibleKeys = ref(RECEIPT_COLUMNS.map(c => c.key))
+// 备注栏默认不显示（可在列设置里勾出来）；TableTools 会按 storage-key 恢复用户上次的选择
+const receiptVisibleKeys = ref(RECEIPT_COLUMNS.map(c => c.key).filter(k => k !== 'note'))
 const receiptColumns = computed(() => RECEIPT_COLUMNS.filter(c => receiptVisibleKeys.value.includes(c.key)))
 const pagerRec = usePager()
 const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) : [])

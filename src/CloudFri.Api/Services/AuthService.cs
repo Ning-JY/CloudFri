@@ -65,7 +65,19 @@ public class AuthService
         {
             var m = await _db.Members.FindAsync(mid);
             if (m != null)
-                member = new { m.Id, m.Name, m.Gender, m.Phone, m.Department, m.Remark, m.AvatarPath, m.IsActive };
+            {
+                var depts = await _db.MemberDepartments.Where(x => x.MemberId == mid)
+                    .Join(_db.Departments, md => md.DepartmentId, d => d.Id,
+                        (md, d) => new { d.Id, d.Name, d.Sort, d.IsActive, md.IsPrimary })
+                    .ToListAsync();
+                var ordered = depts.OrderByDescending(x => x.IsPrimary).ThenBy(x => x.Sort).ThenBy(x => x.Id).ToList();
+                member = new
+                {
+                    m.Id, m.Name, m.Gender, m.Phone, m.Remark, m.AvatarPath, m.IsActive,
+                    Departments = ordered.Select(d => new { d.Id, d.Name, d.IsActive, d.IsPrimary }).ToList(),
+                    Department = ordered.FirstOrDefault(d => d.IsPrimary)?.Name
+                };
+            }
         }
         return new
         {

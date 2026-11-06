@@ -19,6 +19,7 @@ const dialog = useDialog()
 const auth = useAuthStore()
 const tab = ref('members')
 const members = ref([])
+const departments = ref([])
 // 字典直接用全站 store：这里的增删/排序保存后刷新 store，全站下拉立即生效
 const dictStore = useDicts()
 const users = ref([])
@@ -26,6 +27,8 @@ const users = ref([])
 async function loadAll() {
   const m = await api.get('/members?includeInactive=true')
   members.value = m.data
+  const dp = await api.get('/departments?includeInactive=true')
+  departments.value = dp.data
   await dictStore.load(true)
   if (auth.isAdmin) {
     const u = await api.get('/users')
@@ -38,9 +41,20 @@ onMounted(loadAll)
 const showMember = ref(false)
 const mf = ref({})
 const avatarTab = ref('M')
-const DEPARTMENTS = ['工程咨询事业部', '协作人员']
+// 部门选项：启用部门 + 该成员已关联的停用部门（编辑时不丢关联）
+const deptOptions = computed(() => departments.value
+  .filter(d => d.isActive || (mf.value.departmentIds || []).includes(d.id))
+  .map(d => ({ label: d.name + (d.isActive ? '' : '（已停用）'), value: d.id })))
+const primaryOptions = computed(() => (mf.value.departmentIds || [])
+  .map(id => departments.value.find(d => d.id === id)).filter(Boolean)
+  .map(d => ({ label: d.name, value: d.id })))
+function onDeptIdsChange(ids) {
+  if (!ids || !ids.includes(mf.value.primaryDepartmentId)) mf.value.primaryDepartmentId = ids && ids.length ? ids[0] : null
+}
 function openMember(m) {
-  mf.value = m ? { ...m } : { name: '', gender: 'M', phone: '', department: '工程咨询事业部', remark: '', avatarPath: null, sort: members.value.length + 1 }
+  mf.value = m
+    ? { ...m, departmentIds: (m.departments || []).map(d => d.id), primaryDepartmentId: (m.departments || []).find(d => d.isPrimary)?.id ?? null }
+    : { name: '', gender: 'M', phone: '', remark: '', avatarPath: null, sort: members.value.length + 1, departmentIds: [], primaryDepartmentId: null }
   avatarTab.value = mf.value.gender === 'F' ? 'F' : 'M'
   showMember.value = true
 }
@@ -55,6 +69,36 @@ async function toggleMember(m) {
   const { data } = await api.post(`/members/${m.id}/toggle-active`)
   message.success(data.isActive ? '已启用' : '已停用'); loadAll()
 }
+
+// 部门
+const showDept = ref(false)
+const deptForm = ref({})
+function openDept(d) {
+  deptForm.value = d ? { id: d.id, name: d.name, sort: d.sort } : { name: '', sort: departments.value.length + 1 }
+  showDept.value = true
+}
+async function saveDept() {
+  if (!deptForm.value.name || !deptForm.value.name.trim()) { message.warning('请填写部门名称'); return }
+  try {
+    if (deptForm.value.id) await api.put('/departments/' + deptForm.value.id, deptForm.value)
+    else await api.post('/departments', deptForm.value)
+    message.success('已保存'); showDept.value = false; loadAll()
+  } catch (e) { message.error(errMsg(e)) }
+}
+async function toggleDept(d) {
+  const { data } = await api.post(`/departments/${d.id}/toggle-active`)
+  message.success(data.isActive ? '已启用' : '已停用'); loadAll()
+}
+const DEPT_COLUMNS = [
+  { title: '部门名称', key: 'name', render: (r) => h('b', r.name) },
+  { title: '排序', key: 'sort', width: 80 },
+  { title: '成员数', key: 'memberCount', width: 90, render: (r) => r.memberCount + ' 人' },
+  { title: '状态', key: 'isActive', width: 90, exportValue: (r) => r.isActive ? '启用' : '已停用', render: (r) => h(NTag, { size: 'small', type: r.isActive ? 'success' : 'default', bordered: false }, () => r.isActive ? '启用' : '已停用') },
+  ...(auth.isAdmin ? [{ title: '操作', key: 'act', width: 110, exportValue: () => '', render: (r) => h('div', { style: 'display:flex' }, [
+    iconBtn('pencil', 'green', '编辑', () => openDept(r)),
+    iconBtn('power', r.isActive ? 'orange' : 'green', r.isActive ? '停用' : '启用', () => toggleDept(r))
+  ]) }] : [])
+]
 
 // 字典
 const GROUP_NAMES = { BizType: '业务类型', ProjectStatus: '项目状态', ContractType: '合同类型', TeamRole: '团队角色', DocCategory: '项目资料分类', LibCategory: '资料库分类' }
@@ -118,7 +162,10 @@ const MEMBER_COLUMNS = [
   { title: '姓名', key: 'name', render: (r) => h('b', r.name) },
   { title: '性别', key: 'gender', width: 70, exportValue: (r) => r.gender === 'F' ? '女' : '男', render: (r) => r.gender === 'F' ? '女' : '男' },
   { title: '电话', key: 'phone', render: (r) => r.phone || '—' },
-  { title: '部门', key: 'department', width: 130, render: (r) => r.department ? h(NTag, { size: 'small', bordered: false, type: r.department === '协作人员' ? 'warning' : 'info' }, () => r.department) : '—' },
+  { title: '部门', key: 'department', width: 210, exportValue: (r) => (r.departments || []).map(d => d.isPrimary ? d.name + '（主）' : d.name).join('、'),
+    render: (r) => (r.departments && r.departments.length)
+      ? h('span', { style: 'display:inline-flex;flex-wrap:wrap;gap:4px' }, r.departments.map(d => h(NTag, { size: 'small', bordered: false, type: d.isPrimary ? 'success' : 'default' }, () => d.isPrimary ? d.name + ' · 主' : d.name)))
+      : '—' },
   { title: '备注', key: 'remark', ellipsis: { tooltip: true }, render: (r) => r.remark || '—' },
   { title: '状态', key: 'isActive', width: 90, exportValue: (r) => r.isActive ? '在职' : '已停用', render: (r) => h(NTag, { size: 'small', type: r.isActive ? 'success' : 'default', bordered: false }, () => r.isActive ? '在职' : '已停用') },
   ...(auth.isAdmin ? [{ title: '操作', key: 'act', width: 110, exportValue: () => '', render: (r) => h('div', { style: 'display:flex' }, [
@@ -149,8 +196,9 @@ const userColumns = computed(() => USER_COLUMNS.filter(c => userVisibleKeys.valu
 <template>
   <div>
     <div class="card" style="padding:10px 14px">
-      <n-tabs v-model:value="tab" type="segment" style="max-width:520px">
+      <n-tabs v-model:value="tab" type="segment" style="max-width:660px">
         <n-tab name="members">成员名单</n-tab>
+        <n-tab name="depts">部门管理</n-tab>
         <n-tab name="dicts">字典维护</n-tab>
         <n-tab name="users" v-if="auth.isAdmin">账号管理</n-tab>
       </n-tabs>
@@ -162,6 +210,13 @@ const userColumns = computed(() => USER_COLUMNS.filter(c => userVisibleKeys.valu
         <n-button v-if="auth.isAdmin" type="primary" size="small" @click="openMember(null)">+ 新增成员</n-button></div>
       <n-data-table table-layout="fixed" :columns="memberColumns" :data="pagedMembers" :bordered="false" :pagination="false" />
       <Pager v-model:page="pagerMembers.page.value" v-model:page-size="pagerMembers.pageSize.value" :total="members.length" />
+    </div>
+
+    <div class="card" v-if="tab === 'depts'">
+      <div class="card-h"><h3>部门管理</h3><div class="sp"></div><span class="small faint">成员可属于多个部门，其中一个为主部门；在成员名单里编辑成员时设置</span>
+        <n-button v-if="auth.isAdmin" type="primary" size="small" @click="openDept(null)">+ 新增部门</n-button></div>
+      <n-data-table table-layout="fixed" :columns="DEPT_COLUMNS" :data="departments" :bordered="false" :pagination="false" />
+      <div v-if="!departments.length" class="faint small" style="padding:8px 0">暂无部门</div>
     </div>
 
     <div class="card" v-if="tab === 'dicts'">
@@ -219,11 +274,24 @@ const userColumns = computed(() => USER_COLUMNS.filter(c => userVisibleKeys.valu
           </div>
         </n-form-item>
         <n-form-item label="电话"><n-input v-model:value="mf.phone" /></n-form-item>
-        <n-form-item label="部门"><n-select v-model:value="mf.department" :options="DEPARTMENTS.map(t => ({ label: t, value: t }))" /></n-form-item>
+        <n-grid :cols="2" :x-gap="12">
+          <n-form-item-gi label="所属部门（可多选）"><n-select v-model:value="mf.departmentIds" multiple clearable :options="deptOptions" placeholder="选择部门" @update:value="onDeptIdsChange" /></n-form-item-gi>
+          <n-form-item-gi label="主部门"><n-select v-model:value="mf.primaryDepartmentId" :options="primaryOptions" :disabled="!mf.departmentIds || !mf.departmentIds.length" placeholder="从所属部门中选一个" /></n-form-item-gi>
+        </n-grid>
         <n-form-item label="备注"><n-input v-model:value="mf.remark" type="textarea" :rows="3" placeholder="如：外聘专家 / 兼职配合等，可多行" /></n-form-item>
       </n-form>
       <template #footer><div style="display:flex;justify-content:flex-end;gap:10px">
         <n-button @click="showMember = false">取消</n-button><n-button type="primary" @click="saveMember">保存</n-button>
+      </div></template>
+    </n-modal>
+
+    <n-modal v-model:show="showDept" preset="card" :title="deptForm.id ? '编辑部门' : '新增部门'" style="width:400px;border-radius:16px">
+      <n-form label-placement="top">
+        <n-form-item label="部门名称"><n-input v-model:value="deptForm.name" placeholder="如：工程咨询事业部" /></n-form-item>
+        <n-form-item label="排序"><n-input-number v-model:value="deptForm.sort" style="width:100%" /></n-form-item>
+      </n-form>
+      <template #footer><div style="display:flex;justify-content:flex-end;gap:10px">
+        <n-button @click="showDept = false">取消</n-button><n-button type="primary" @click="saveDept">保存</n-button>
       </div></template>
     </n-modal>
 
