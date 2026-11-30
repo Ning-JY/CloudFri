@@ -50,7 +50,7 @@ public static class SeedData
                 ["ContractType"] = new[] { "框架合同", "单项合同", "补充协议" },
                 ["TeamRole"] = new[] { "项目负责人", "编制人", "审核人", "审定人", "配合人员" },
                 ["DocCategory"] = new[] { "设计图纸", "隐蔽工程资料", "工作联系函", "会议纪要", "其他资料" },
-                ["LibCategory"] = new[] { "规章制度", "规范文件", "标准图集", "其他资料" }
+                ["LibCategory"] = new[] { "规章制度", "规范文件", "标准图集", "其他资料", "扫描收件箱" }
             };
             foreach (var (g, names) in groups)
                 for (var i = 0; i < names.Length; i++)

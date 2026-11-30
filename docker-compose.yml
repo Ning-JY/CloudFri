@@ -36,9 +36,13 @@ services:
       Seed__AdminUser: admin
       Seed__AdminPassword: ${ADMIN_PASSWORD}
       Storage__Root: /app/storage
+      Scan__InboxPath: /app/scan-inbox
       TZ: Asia/Shanghai
     volumes:
       - cloudfri-storage:/app/storage
+      # 扫描收件箱：生产环境把扫描仪“扫描到文件夹”的落点绑定到此目录即可
+      # （改为宿主机实际扫描目录的 bind mount，如 - /data/scan:/app/scan-inbox）
+      - cloudfri-scaninbox:/app/scan-inbox
 
   web:
     build:
@@ -54,3 +58,4 @@ services:
 volumes:
   cloudfri-mysql:
   cloudfri-storage:
+  cloudfri-scaninbox:

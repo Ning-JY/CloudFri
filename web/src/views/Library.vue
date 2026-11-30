@@ -143,7 +143,7 @@ const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.include
     <div class="card" style="padding:6px 10px">
       <n-data-table table-layout="fixed" :columns="columns" :data="pagedRows" :bordered="false" :pagination="false" />
       <Pager v-model:page="pager.page.value" v-model:page-size="pager.pageSize.value" :total="total" />
-      <div v-if="!rows.length" class="faint" style="text-align:center;padding:26px">该分类暂无资料，点右上角上传</div>
+      <div v-if="!rows.length" class="faint" style="text-align:center;padding:26px">{{ cat === '扫描收件箱' ? '暂无待归档的扫描文件：在扫描仪上扫描到服务器的收件箱文件夹，文件会自动出现在这里；归档时点「编辑」改到正式分类即可' : '该分类暂无资料，点右上角上传' }}</div>
     </div>
     </div>
 

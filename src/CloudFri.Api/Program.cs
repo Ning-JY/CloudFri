@@ -43,6 +43,7 @@ builder.Services.AddScoped<ContractService>();
 builder.Services.AddScoped<FeeService>();
 builder.Services.AddScoped<ProjectFileService>();
 builder.Services.AddScoped<LibraryService>();
+builder.Services.AddHostedService<ScanInboxService>();
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 builder.Services.AddCors(opt => opt.AddPolicy("dev", p => p.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
