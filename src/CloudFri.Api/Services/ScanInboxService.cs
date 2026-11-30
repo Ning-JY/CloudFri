@@ -95,13 +95,19 @@ public class ScanInboxService : BackgroundService
         var name = Path.GetFileName(path);
         try
         {
-            await using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            using var scope = _scopes.CreateScope();
-            var lib = scope.ServiceProvider.GetRequiredService<LibraryService>();
-            var doc = await lib.UploadAsync(CategoryName, null, name, fs, size, "扫描仪");
+            long docId;
+            // 关键：FileStream 必须用独立作用域包住，确保删除原文件前流已释放，
+            // 否则 Windows 下 File.Delete 会抛 IOException（文件被占用），导致反复重试、重复导入。
+            using (var scope = _scopes.CreateScope())
+            {
+                var lib = scope.ServiceProvider.GetRequiredService<LibraryService>();
+                await using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                var doc = await lib.UploadAsync(CategoryName, null, name, fs, size, "扫描仪");
+                docId = doc.Id;
+            }
             File.Delete(path);
             _seen.Remove(path); _fails.Remove(path);
-            _log.LogInformation("扫描收件箱导入成功：{Name} → 资料库 #{Id}", name, doc.Id);
+            _log.LogInformation("扫描收件箱导入成功：{Name} → 资料库 #{Id}", name, docId);
         }
         catch (Exception ex)
         {

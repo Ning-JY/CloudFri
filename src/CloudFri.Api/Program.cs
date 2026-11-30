@@ -2,6 +2,7 @@ using System.Text;
 using CloudFri.Api.Data;
 using CloudFri.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
@@ -44,6 +45,14 @@ builder.Services.AddScoped<FeeService>();
 builder.Services.AddScoped<ProjectFileService>();
 builder.Services.AddScoped<LibraryService>();
 builder.Services.AddHostedService<ScanInboxService>();
+
+// multipart 表单解析上限：默认仅 128MB，与上传接口的 RequestSizeLimit(300/500MB) 不匹配，
+// 大文件上传会在模型绑定阶段直接返回 400（Multipart body length limit exceeded）。
+builder.Services.Configure<FormOptions>(o =>
+{
+    o.MultipartBodyLengthLimit = 524288000;  // 500 MB，与最大 RequestSizeLimit 对齐
+    o.MemoryBufferThreshold = 52428800;      // 50 MB，超过部分落磁盘，避免大文件全量占用内存
+});
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 builder.Services.AddCors(opt => opt.AddPolicy("dev", p => p.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
@@ -60,6 +69,9 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 app.MapGet("/health", () => Results.Ok(new { status = "ok", time = DateTime.Now }));
+app.UseDefaultFiles();
+app.UseStaticFiles();
+app.MapFallbackToFile("index.html");
 
 // 建库 + 种子（管理员、成员名单、字典、流程模板）
 using (var scope = app.Services.CreateScope())
