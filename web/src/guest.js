@@ -43,6 +43,7 @@ export function resetGuestDb() {
     contractFiles: [],  // { id, contractId, fileName, sizeBytes, uploadedBy, uploadedAt }
     library: [],        // { id, name, category, format, sizeBytes, uploadedBy, uploadedAt, isPinned, description }
     records: [],        // 流程表单记录
+    certs: [],          // 成员证件 { id, memberId, category, name, certNo, issueDate, expiryDate, remark, fileName, sizeBytes, uploadedBy, createdAt }
     blobs: new Map()    // 文件内容（内存）：key = kind:id，下载/预览时原样返回
   }
 }
@@ -250,6 +251,49 @@ export function guestAdapter(config) {
   if (path === '/members' && method === 'post') { const mm = shapeDepts({ id: nid(), isActive: true, sort: db.members.length + 1, avatarPath: null, ...body }); db.members.push(mm); return J({ id: mm.id }) }
   if ((m = M(/^\/members\/(\d+)$/)) && method === 'put') { const mm = memberOf(+m[1]); if (mm) { Object.assign(mm, body); shapeDepts(mm) } return J({ id: +m[1] }) }
   if ((m = M(/^\/members\/(\d+)\/toggle-active$/)) && method === 'post') { const mm = memberOf(+m[1]); if (mm) mm.isActive = !mm.isActive; return J({ id: +m[1] }) }
+  // ===== 成员证件档案（访客模拟：文件存 blob，口径与后端一致） =====
+  if (path === '/members/cert-summary' && method === 'get') {
+    const t = today(), limit = new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10)
+    const byMember = {}
+    for (const c of db.certs) {
+      const s = byMember[c.memberId] ??= { memberId: c.memberId, total: 0, expired: 0, expiring: 0 }
+      s.total++
+      if (c.expiryDate && c.expiryDate < t) s.expired++
+      else if (c.expiryDate && c.expiryDate <= limit) s.expiring++
+    }
+    return J(Object.values(byMember))
+  }
+  if ((m = M(/^\/members\/(\d+)\/certs$/)) && method === 'get') {
+    const rows = db.certs.filter(c => c.memberId === +m[1])
+      .sort((a, b) => ((a.expiryDate == null) - (b.expiryDate == null)) || String(a.expiryDate || '').localeCompare(String(b.expiryDate || '')) || a.id - b.id)
+    return J(rows)
+  }
+  if ((m = M(/^\/members\/(\d+)\/certs$/)) && method === 'post') {
+    const c = { id: nid(), memberId: +m[1], category: body.category, name: body.name, certNo: body.certNo ?? null, issueDate: body.issueDate ?? null, expiryDate: body.expiryDate ?? null, remark: body.remark ?? null, fileName: null, sizeBytes: null, uploadedBy: '访客', createdAt: nowIso() }
+    db.certs.push(c); return J({ id: c.id })
+  }
+  if ((m = M(/^\/members\/(\d+)\/certs\/(\d+)$/)) && method === 'put') {
+    const c = db.certs.find(x => x.id === +m[2] && x.memberId === +m[1]); if (!c) return notFound(config, '证件')
+    Object.assign(c, { category: body.category, name: body.name, certNo: body.certNo ?? null, issueDate: body.issueDate ?? null, expiryDate: body.expiryDate ?? null, remark: body.remark ?? null })
+    return J({ id: c.id })
+  }
+  if ((m = M(/^\/members\/(\d+)\/certs\/(\d+)$/)) && method === 'delete') {
+    db.certs = db.certs.filter(x => x.id !== +m[2]); db.blobs.delete('cert:' + m[2]); return J({ id: +m[2] })
+  }
+  if ((m = M(/^\/members\/(\d+)\/certs\/(\d+)\/file$/)) && method === 'post') {
+    const c = db.certs.find(x => x.id === +m[2] && x.memberId === +m[1]); if (!c) return notFound(config, '证件')
+    const file = body.get('file')
+    c.fileName = file.name; c.sizeBytes = file.size
+    db.blobs.set('cert:' + c.id, file)
+    return J({ id: c.id, fileName: c.fileName })
+  }
+  if ((m = M(/^\/members\/(\d+)\/certs\/(\d+)\/file\/download$/)) && method === 'get') {
+    const b = db.blobs.get('cert:' + m[2]); return b ? J(b) : notFound(config, '证件文件')
+  }
+  if ((m = M(/^\/members\/(\d+)\/certs\/(\d+)\/file$/)) && method === 'delete') {
+    const c = db.certs.find(x => x.id === +m[2] && x.memberId === +m[1]); if (!c) return notFound(config, '证件')
+    c.fileName = null; c.sizeBytes = null; db.blobs.delete('cert:' + c.id); return J({ id: c.id })
+  }
   if (path === '/users' && method === 'get') return J([{ id: 0, userName: 'guest', displayName: db.displayName, role: 'Member', memberId: null, isActive: true, createdAt: nowIso(), lastLoginAt: nowIso(), lastLoginIp: '—' }])
   if (path.startsWith('/users')) return J({ id: 0 })
 

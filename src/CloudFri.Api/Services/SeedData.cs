@@ -57,6 +57,14 @@ public static class SeedData
                     db.DictItems.Add(new DictItem { Group = g, Name = names[i], Sort = i + 1 });
         }
 
+        // 证件类别（成员证件档案用）：存量库的字典种子不会重跑，每次启动幂等补齐（同扫描收件箱分类的口径）
+        if (!await db.DictItems.AnyAsync(x => x.Group == "CertCategory"))
+        {
+            var certCats = new[] { "身份证", "毕业证", "职称证", "执业资格证", "其他" };
+            for (var i = 0; i < certCats.Length; i++)
+                db.DictItems.Add(new DictItem { Group = "CertCategory", Name = certCats[i], Sort = i + 1 });
+        }
+
         if (!await db.FormTemplates.AnyAsync())
         {
             db.FormTemplates.AddRange(

@@ -55,6 +55,85 @@ public class MembersController : ControllerBase
 
 [Authorize]
 [ApiController]
+[Route("api/members")]
+public class MemberCertsController : ControllerBase
+{
+    private readonly MemberCertService _svc;
+    public MemberCertsController(MemberCertService svc) => _svc = svc;
+
+    private string CurrentUserName() =>
+        User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value ?? "";
+
+    /// <summary>全员证件汇总（成员名单证件角标用）。</summary>
+    [HttpGet("cert-summary")]
+    public async Task<IActionResult> Summary() => Ok(await _svc.SummaryAsync());
+
+    [HttpGet("{memberId:int}/certs")]
+    public async Task<IActionResult> List(int memberId) => Ok(await _svc.ListAsync(memberId));
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("{memberId:int}/certs")]
+    public async Task<IActionResult> Create(int memberId, MemberCertService.CertReq req)
+    {
+        var (c, error) = await _svc.CreateAsync(memberId, req);
+        if (error != null) return BadRequest(new { message = error });
+        if (c == null) return NotFound();
+        return Ok(new { c.Id });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPut("{memberId:int}/certs/{certId:int}")]
+    public async Task<IActionResult> Update(int memberId, int certId, MemberCertService.CertReq req)
+    {
+        var (c, error) = await _svc.UpdateAsync(memberId, certId, req);
+        if (error != null) return BadRequest(new { message = error });
+        if (c == null) return NotFound();
+        return Ok(new { c.Id });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpDelete("{memberId:int}/certs/{certId:int}")]
+    public async Task<IActionResult> Delete(int memberId, int certId)
+    {
+        var c = await _svc.DeleteAsync(memberId, certId);
+        if (c == null) return NotFound();
+        return Ok(new { c.Id });
+    }
+
+    // ---------- 扫描件文件（一份证件一份，重传替换，与发票文件同一套路） ----------
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("{memberId:int}/certs/{certId:int}/file")]
+    [RequestSizeLimit(50_000_000)]
+    public async Task<IActionResult> UploadFile(int memberId, int certId, IFormFile file)
+    {
+        if (file == null || file.Length == 0) return BadRequest(new { message = "文件为空" });
+        using var stream = file.OpenReadStream();
+        var c = await _svc.SaveFileAsync(memberId, certId, file.FileName, stream, file.Length, CurrentUserName());
+        if (c == null) return NotFound();
+        return Ok(new { c.Id, c.FileName });
+    }
+
+    [HttpGet("{memberId:int}/certs/{certId:int}/file/download")]
+    public async Task<IActionResult> DownloadFile(int memberId, int certId)
+    {
+        var c = await _svc.GetFileAsync(memberId, certId);
+        if (c == null || !System.IO.File.Exists(c.StoredPath)) return NotFound();
+        return PhysicalFile(c.StoredPath!, "application/octet-stream", c.FileName ?? "cert");
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpDelete("{memberId:int}/certs/{certId:int}/file")]
+    public async Task<IActionResult> DeleteFile(int memberId, int certId)
+    {
+        var c = await _svc.DeleteFileAsync(memberId, certId);
+        if (c == null) return NotFound();
+        return Ok(new { c.Id });
+    }
+}
+
+[Authorize]
+[ApiController]
 [Route("api/departments")]
 public class DepartmentsController : ControllerBase
 {

@@ -31,6 +31,27 @@ public class Member
 }
 
 /// <summary>
+/// 成员证件档案：一份证件一条（身份证/毕业证/职称证/执业资格证等，类别走字典 CertCategory）。
+/// ExpiryDate 为空表示长期有效；扫描件一份（FileName/StoredPath/SizeBytes），重传替换。
+/// </summary>
+public class MemberCert
+{
+    public int Id { get; set; }
+    public int MemberId { get; set; }
+    public string Category { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string? CertNo { get; set; }
+    public DateOnly? IssueDate { get; set; }
+    public DateOnly? ExpiryDate { get; set; }
+    public string? Remark { get; set; }
+    public string? FileName { get; set; }
+    public string? StoredPath { get; set; }
+    public long? SizeBytes { get; set; }
+    public string? UploadedBy { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>
 /// 项目台账。金额单位：万元。
 /// SubmitAmount 按业务类型语义：送审金额 / 控制价 / 预算价 / 建安造价；ApprovedAmount 为审定金额（审核类）。
 /// Fee 为咨询费应收（万元），已收由 Receipts 汇总。

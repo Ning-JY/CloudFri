@@ -25,6 +25,7 @@ public class AppDbContext : DbContext
     public DbSet<DictItem> DictItems => Set<DictItem>();
     public DbSet<Department> Departments => Set<Department>();
     public DbSet<MemberDepartment> MemberDepartments => Set<MemberDepartment>();
+    public DbSet<MemberCert> MemberCerts => Set<MemberCert>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
