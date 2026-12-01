@@ -148,24 +148,44 @@ public class ProjectService
         };
     }
 
+    /// <summary>取某编号前缀下的下一个序号：现有最大序号 + 1（编号补零定宽，字符串最大值即数值最大值）。不能用总数+1：删除留下的缺口会让总数小于最大序号，生成已存在的编号撞唯一索引。</summary>
+    private async Task<int> NextProjectSeqAsync(string prefix)
+    {
+        var maxCode = await _db.Projects.Where(x => x.Code.StartsWith(prefix))
+            .OrderByDescending(x => x.Code).Select(x => x.Code).FirstOrDefaultAsync();
+        return maxCode != null && int.TryParse(maxCode.AsSpan(prefix.Length), out var n) ? n + 1 : 1;
+    }
+
     /// <summary>新建项目：生成 ZJ-年份-序号 编号，并默认落库负责人分工行。</summary>
     public async Task<Project> CreateAsync(ProjectReq req, string createdBy)
     {
         var year = (req.AcceptedDate?.Year ?? DateTime.Now.Year);
         var prefix = $"ZJ-{year}-";
-        var count = await _db.Projects.CountAsync(x => x.Code.StartsWith(prefix));
-        var p = new Project
+        Project p = null!;
+        // 取号与落库不是原子操作，并发新建可能撞唯一索引：撞号后重新取号重试，最多 5 次
+        for (var attempt = 0; ; attempt++)
         {
-            Code = prefix + (count + 1).ToString("D3"),
-            Name = req.Name, Client = req.Client, ContactName = req.ContactName, ContactPhone = req.ContactPhone,
-            BizType = req.BizType, Scale = req.Scale, Status = req.Status, OwnerMemberId = req.OwnerMemberId,
-            AcceptedDate = req.AcceptedDate, DueDate = req.DueDate, ReportDate = req.ReportDate, ReportNo = req.ReportNo,
-            SubmitAmount = req.SubmitAmount, ApprovedAmount = req.ApprovedAmount, Fee = req.Fee, Description = req.Description,
-            ReviewSubmitAmount = req.ReviewSubmitAmount,
-            CreatedBy = createdBy
-        };
-        _db.Projects.Add(p);
-        await _db.SaveChangesAsync();
+            p = new Project
+            {
+                Code = prefix + (await NextProjectSeqAsync(prefix)).ToString("D3"),
+                Name = req.Name, Client = req.Client, ContactName = req.ContactName, ContactPhone = req.ContactPhone,
+                BizType = req.BizType, Scale = req.Scale, Status = req.Status, OwnerMemberId = req.OwnerMemberId,
+                AcceptedDate = req.AcceptedDate, DueDate = req.DueDate, ReportDate = req.ReportDate, ReportNo = req.ReportNo,
+                SubmitAmount = req.SubmitAmount, ApprovedAmount = req.ApprovedAmount, Fee = req.Fee, Description = req.Description,
+                ReviewSubmitAmount = req.ReviewSubmitAmount,
+                CreatedBy = createdBy
+            };
+            _db.Projects.Add(p);
+            try
+            {
+                await _db.SaveChangesAsync();
+                break;
+            }
+            catch (DbUpdateException) when (attempt < 4)
+            {
+                _db.Entry(p).State = EntityState.Detached;
+            }
+        }
         // 参与人员默认添加项目负责人：角色「项目负责人」、职责「整体项目管理」
         if (p.OwnerMemberId is int ownerId)
         {

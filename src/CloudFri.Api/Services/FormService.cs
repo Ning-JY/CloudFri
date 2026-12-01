@@ -40,6 +40,14 @@ public class FormService
         return new { rows, total };
     }
 
+    /// <summary>取某编号前缀下的下一个序号：现有最大序号 + 1（编号补零定宽，字符串最大值即数值最大值）。不能用总数+1：删除留下的缺口会让总数小于最大序号，生成重复编号。</summary>
+    private async Task<int> NextRecordSeqAsync(string prefix)
+    {
+        var maxNo = await _db.FormRecords.Where(x => x.No.StartsWith(prefix))
+            .OrderByDescending(x => x.No).Select(x => x.No).FirstOrDefaultAsync();
+        return maxNo != null && int.TryParse(maxNo.AsSpan(prefix.Length), out var n) ? n + 1 : 1;
+    }
+
     /// <summary>新建记录：模板不存在时返回错误信息；成功返回生成的记录（含编号）。</summary>
     public async Task<(FormRecord? Rec, string? Error)> CreateAsync(RecordReq req, int? userId)
     {
@@ -47,21 +55,33 @@ public class FormService
         if (tpl == null) return (null, "模板不存在");
         var year = DateTime.Now.Year;
         var prefix = $"{tpl.Code}-{year}-";
-        var count = await _db.FormRecords.CountAsync(x => x.No.StartsWith(prefix));
         var byKey = ReadByKey(tpl.SchemaJson);
         string? filledBy = null;
         if (byKey != null && req.Data.TryGetValue(byKey, out var v) && v.ValueKind == JsonValueKind.String)
             filledBy = v.GetString();
-        var rec = new FormRecord
+        FormRecord rec = null!;
+        // 取号口径与 ProjectService 一致（最大序号+1）；落库失败时重新取号重试，最多 5 次
+        for (var attempt = 0; ; attempt++)
         {
-            TemplateId = tpl.Id,
-            No = prefix + (count + 1).ToString("D3"),
-            DataJson = JsonSerializer.Serialize(req.Data),
-            FilledByName = filledBy,
-            CreatedByUserId = userId
-        };
-        _db.FormRecords.Add(rec);
-        await _db.SaveChangesAsync();
+            rec = new FormRecord
+            {
+                TemplateId = tpl.Id,
+                No = prefix + (await NextRecordSeqAsync(prefix)).ToString("D3"),
+                DataJson = JsonSerializer.Serialize(req.Data),
+                FilledByName = filledBy,
+                CreatedByUserId = userId
+            };
+            _db.FormRecords.Add(rec);
+            try
+            {
+                await _db.SaveChangesAsync();
+                break;
+            }
+            catch (DbUpdateException) when (attempt < 4)
+            {
+                _db.Entry(rec).State = EntityState.Detached;
+            }
+        }
         return (rec, null);
     }
 
