@@ -169,11 +169,11 @@ async function downloadCert(cert) {
 const CERT_COLUMNS = [
   { title: '类别', key: 'category', width: 88, render: (r) => h(NTag, { size: 'small', bordered: false, type: 'info' }, () => r.category) },
   { title: '证件名称', key: 'name', width: 176, render: (r) => h('div', [
-      h('div', { class: 'cert-name', title: r.name }, r.name),
-      r.remark ? h('div', { class: 'psub cert-remark', title: r.remark }, r.remark) : null
+      h('div', { title: r.name, style: 'font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis' }, r.name),
+      r.remark ? h('div', { class: 'psub', title: r.remark, style: 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis' }, r.remark) : null
     ]) },
   { title: '证书编号', key: 'certNo', width: 124, ellipsis: { tooltip: true }, render: (r) => r.certNo || '—' },
-  { title: '发证日期', key: 'issueDate', width: 96, render: (r) => r.issueDate || '—' },
+  { title: '发证日期', key: 'issueDate', width: 96, render: (r) => h('span', { style: 'white-space:nowrap' }, r.issueDate || '—') },
   { title: '有效期至', key: 'expiryDate', width: 152, render: (r) => {
       const info = expiryInfo(r)
       return h('span', { style: 'display:inline-flex;align-items:center;gap:6px;white-space:nowrap' }, [
@@ -305,8 +305,6 @@ const memberColumns = computed(() => MEMBER_COLUMNS.filter(c => memberVisibleKey
 </template>
 
 <style scoped>
-.cert-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cert-remark { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 :deep(.row-flash td) { animation: rowFlash 2.8s ease-out; }
 @keyframes rowFlash { 0%, 55% { background: rgba(64, 152, 104, .18); } 100% { background: transparent; } }
 </style>
