@@ -167,21 +167,24 @@ async function downloadCert(cert) {
   } catch (e) { message.error(errMsg(e)) }
 }
 const CERT_COLUMNS = [
-  { title: '类别', key: 'category', width: 104, render: (r) => h(NTag, { size: 'small', bordered: false, type: 'info' }, () => r.category) },
-  { title: '证件名称', key: 'name', render: (r) => h('div', [h('b', r.name), r.remark ? h('div', { class: 'psub' }, r.remark) : null]) },
-  { title: '证书编号', key: 'certNo', width: 150, render: (r) => r.certNo || '—' },
-  { title: '发证日期', key: 'issueDate', width: 104, render: (r) => r.issueDate || '—' },
-  { title: '有效期至', key: 'expiryDate', width: 150, render: (r) => {
+  { title: '类别', key: 'category', width: 88, render: (r) => h(NTag, { size: 'small', bordered: false, type: 'info' }, () => r.category) },
+  { title: '证件名称', key: 'name', width: 176, render: (r) => h('div', [
+      h('div', { class: 'cert-name', title: r.name }, r.name),
+      r.remark ? h('div', { class: 'psub cert-remark', title: r.remark }, r.remark) : null
+    ]) },
+  { title: '证书编号', key: 'certNo', width: 124, ellipsis: { tooltip: true }, render: (r) => r.certNo || '—' },
+  { title: '发证日期', key: 'issueDate', width: 96, render: (r) => r.issueDate || '—' },
+  { title: '有效期至', key: 'expiryDate', width: 152, render: (r) => {
       const info = expiryInfo(r)
-      return h('span', { style: 'display:inline-flex;align-items:center;gap:6px' }, [
+      return h('span', { style: 'display:inline-flex;align-items:center;gap:6px;white-space:nowrap' }, [
         h('span', { class: 'num' }, r.expiryDate || '长期'),
         info.tag && r.expiryDate ? h(NTag, { size: 'tiny', type: info.type, bordered: false }, () => info.tag) : null
       ])
     } },
-  { title: '扫描件', key: 'fileName', width: 170, ellipsis: { tooltip: true }, render: (r) => r.fileName
+  { title: '扫描件', key: 'fileName', width: 140, ellipsis: { tooltip: true }, render: (r) => r.fileName
       ? h('span', [r.fileName, h('span', { class: 'faint small' }, '（' + fmtSize(r.sizeBytes || 0) + '）')])
       : h('span', { class: 'faint' }, '未上传') },
-  { title: '操作', key: 'act', width: 218, render: (r) => h('span', { style: 'display:inline-flex;align-items:center;gap:2px' }, [
+  { title: '操作', key: 'act', width: 196, fixed: 'right', render: (r) => h('span', { style: 'display:inline-flex;align-items:center;gap:2px;white-space:nowrap' }, [
       r.fileName ? iconBtn('eye', 'blue', '预览', () => previewRef.value?.open(`/members/${certMember.value.id}/certs/${r.id}/file/download`, r.fileName)) : null,
       r.fileName ? iconBtn('download', 'green', '下载', () => downloadCert(r)) : null,
       auth.isAdmin ? h(UploadBtn, { size: 'tiny', ghost: true, silent: true, label: r.fileName ? '重传' : '上传', upload: (f, p) => uploadCertFile(r, f, p), onDone: () => loadCerts() }) : null,
@@ -266,14 +269,14 @@ const memberColumns = computed(() => MEMBER_COLUMNS.filter(c => memberVisibleKey
       </div></template>
     </n-modal>
 
-    <n-drawer v-model:show="showCerts" :width="780" placement="right">
+    <n-drawer v-model:show="showCerts" :width="960" placement="right">
       <n-drawer-content :title="(certMember?.name || '') + ' · 证件档案'" closable>
         <div style="display:flex;align-items:center;margin-bottom:12px">
           <span class="small faint">有效期 90 天内标黄、已过期标红；无有效期视为长期</span>
           <div style="flex:1"></div>
           <n-button v-if="auth.isAdmin" type="primary" size="small" @click="openCert(null)">+ 新增证件</n-button>
         </div>
-        <n-data-table table-layout="fixed" :columns="CERT_COLUMNS" :data="certs" :bordered="false" :pagination="false" />
+        <n-data-table table-layout="fixed" :columns="CERT_COLUMNS" :data="certs" :bordered="false" :pagination="false" :scroll-x="972" />
         <div v-if="!certs.length" class="faint small" style="padding:14px 0">暂无证件，点「新增证件」添加第一份</div>
       </n-drawer-content>
     </n-drawer>
@@ -302,6 +305,8 @@ const memberColumns = computed(() => MEMBER_COLUMNS.filter(c => memberVisibleKey
 </template>
 
 <style scoped>
+.cert-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cert-remark { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 :deep(.row-flash td) { animation: rowFlash 2.8s ease-out; }
 @keyframes rowFlash { 0%, 55% { background: rgba(64, 152, 104, .18); } 100% { background: transparent; } }
 </style>
