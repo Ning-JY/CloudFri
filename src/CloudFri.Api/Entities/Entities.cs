@@ -99,6 +99,20 @@ public class ProjectMember
     public decimal Share { get; set; }
 }
 
+/// <summary>项目用章情况（与团队分工分开维护）：盖章人员 + 用章类型 + 用章角色。
+/// 人员二选一：MemberId 选系统成员，或 PersonName 手填外部人员姓名（成员优先展示）。
+/// SealType 走字典 SealType（一级造价师/二级造价师…），Role 走字典 SealRole（编制人/审核人…）。</summary>
+public class ProjectSeal
+{
+    public int Id { get; set; }
+    public int ProjectId { get; set; }
+    public int? MemberId { get; set; }
+    public string? PersonName { get; set; }
+    public string SealType { get; set; } = "一级造价师";
+    public string Role { get; set; } = "编制人";
+    public int Sort { get; set; }
+}
+
 /// <summary>合同。Type：框架合同/单项合同/补充协议。Amount 为空表示按实结算（框架合同）。</summary>
 public class Contract
 {

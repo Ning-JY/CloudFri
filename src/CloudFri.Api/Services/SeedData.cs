@@ -73,6 +73,20 @@ public static class SeedData
                 db.DictItems.Add(new DictItem { Group = "ProfessionalType", Name = profTypes[i], Sort = i + 1 });
         }
 
+        // 用章类型 / 用章角色（项目用章情况用）：同上，存量库幂等补齐
+        if (!await db.DictItems.AnyAsync(x => x.Group == "SealType"))
+        {
+            var sealTypes = new[] { "一级造价师", "二级造价师" };
+            for (var i = 0; i < sealTypes.Length; i++)
+                db.DictItems.Add(new DictItem { Group = "SealType", Name = sealTypes[i], Sort = i + 1 });
+        }
+        if (!await db.DictItems.AnyAsync(x => x.Group == "SealRole"))
+        {
+            var sealRoles = new[] { "编制人", "审核人" };
+            for (var i = 0; i < sealRoles.Length; i++)
+                db.DictItems.Add(new DictItem { Group = "SealRole", Name = sealRoles[i], Sort = i + 1 });
+        }
+
         if (!await db.FormTemplates.AnyAsync())
         {
             db.FormTemplates.AddRange(

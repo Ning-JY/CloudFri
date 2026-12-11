@@ -32,6 +32,8 @@ const BIZ_TYPES = computed(() => dicts.names('BizType'))
 const PROF_TYPES = computed(() => dicts.names('ProfessionalType'))
 const STATUSES = computed(() => dicts.names('ProjectStatus'))
 const ROLES = computed(() => dicts.names('TeamRole'))
+const SEAL_TYPES = computed(() => dicts.names('SealType'))
+const SEAL_ROLES = computed(() => dicts.names('SealRole'))
 const DOC_CATS = computed(() => dicts.names('DocCategory'))
 const FILE_CATS = [
   { key: 'Software', label: '软件版', icon: 'GCFX', cls: 'cg' },
@@ -418,6 +420,24 @@ async function saveTeam() {
   } catch (e) { message.error(errMsg(e)) }
 }
 
+// 用章情况（与团队分工分开维护）：人员选成员或手填姓名 + 用章类型 + 用章角色
+const showSeals = ref(false)
+const sealRows = ref([])
+function openSeals() {
+  sealRows.value = (d.value.seals || []).map(s => ({ memberId: s.memberId, personName: s.personName || '', sealType: s.sealType, role: s.role }))
+  if (!sealRows.value.length) sealRows.value = [{ memberId: null, personName: '', sealType: SEAL_TYPES.value[0], role: SEAL_ROLES.value[0] }]
+  showSeals.value = true
+}
+async function saveSeals() {
+  const items = sealRows.value.filter(r => r.memberId || (r.personName || '').trim())
+  try {
+    await api.put(`/projects/${id}/seals`, items)
+    message.success('用章情况已更新')
+    showSeals.value = false
+    await load()
+  } catch (e) { message.error(errMsg(e)) }
+}
+
 // 合同关联
 const showLink = ref(false)
 const linkForm = ref({ contractId: null, isPrimary: false })
@@ -604,6 +624,28 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
           <span class="mut">占比合计</span>
           <b class="num" :style="{ color: shareTotal === 100 ? '#1f7a4d' : '#c26a12' }">{{ fmt(shareTotal) }}%</b>
           <span v-if="shareTotal !== 100" class="faint">（合计应为 100%）</span>
+        </div>
+
+        <!-- 用章情况：与团队分工分开维护（人员 + 用章类型 + 用章角色） -->
+        <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line-soft)">
+          <div style="display:flex;align-items:center;gap:7px;margin-bottom:6px">
+            <span class="card-ic" style="background:linear-gradient(135deg,#c0392b,#96281b);width:22px;height:22px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 1 4 4c0 2.5-1.5 3.5-2 6h-4c-.5-2.5-2-3.5-2-6a4 4 0 0 1 4-4z"/><path d="M5 22h14"/><path d="M6 16h12v3H6z"/></svg></span>
+            <b style="font-size:13.5px">用章情况</b>
+            <div class="sp" style="flex:1"></div>
+            <n-button size="small" @click="openSeals">编辑用章</n-button>
+          </div>
+          <div v-if="!(d.seals || []).length" class="faint small">暂未登记用章，点「编辑用章」添加盖章人员、用章类型与角色。</div>
+          <div class="team-it" v-for="s in d.seals" :key="s.id">
+            <img v-if="s.memberId" :src="avatarFor({ id: s.memberId, gender: s.gender, avatarPath: s.avatarPath })" :alt="s.name" />
+            <span v-else style="width:40px;height:40px;border-radius:50%;background:#f3e2e0;color:#96281b;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex:0 0 40px">{{ (s.name || '?').slice(0, 1) }}</span>
+            <div style="flex:1;min-width:0">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <b style="font-size:13.5px">{{ s.name }}</b>
+                <span class="role-tag">{{ s.role }}</span>
+                <n-tag size="tiny" type="error" :bordered="false">{{ s.sealType }}章</n-tag>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -839,6 +881,28 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
         <div style="display:flex;justify-content:flex-end;gap:10px">
           <n-button @click="showTeam = false">取消</n-button>
           <n-button type="primary" @click="saveTeam">保存分工</n-button>
+        </div>
+      </template>
+    </n-modal>
+
+    <!-- 编辑用章情况 -->
+    <n-modal v-model:show="showSeals" preset="card" title="编辑用章情况" style="width:820px;max-width:94vw;border-radius:16px">
+      <div style="display:flex;gap:8px;margin-bottom:6px;padding:0 2px" class="small faint">
+        <span style="flex:1.1">人员（选成员）</span><span style="flex:1">或手填姓名</span><span style="flex:1">用章类型</span><span style="flex:0.8">角色</span><span style="width:32px"></span>
+      </div>
+      <div v-for="(r, i) in sealRows" :key="i" style="display:flex;gap:8px;margin-bottom:10px;align-items:center">
+        <n-select v-model:value="r.memberId" clearable filterable :options="members.map(m => ({ label: m.name, value: m.id }))" placeholder="选择成员" style="flex:1.1" />
+        <n-input v-model:value="r.personName" :disabled="!!r.memberId" placeholder="外部人员姓名" style="flex:1" />
+        <n-select v-model:value="r.sealType" :options="SEAL_TYPES.map(t => ({ label: t, value: t }))" style="flex:1" />
+        <n-select v-model:value="r.role" :options="SEAL_ROLES.map(t => ({ label: t, value: t }))" style="flex:0.8" />
+        <n-button quaternary @click="sealRows.splice(i, 1)">✕</n-button>
+      </div>
+      <n-button dashed block @click="sealRows.push({ memberId: null, personName: '', sealType: SEAL_TYPES[0], role: SEAL_ROLES[0] })">+ 添加用章</n-button>
+      <p class="small faint" style="margin-top:10px">人员选成员或手填姓名二选一（选了成员以成员为准）；用章类型与角色在设置-字典维护里增删。未填人员的行保存时自动丢弃。</p>
+      <template #footer>
+        <div style="display:flex;justify-content:flex-end;gap:10px">
+          <n-button @click="showSeals = false">取消</n-button>
+          <n-button type="primary" @click="saveSeals">保存用章</n-button>
         </div>
       </template>
     </n-modal>

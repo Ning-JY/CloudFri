@@ -65,6 +65,14 @@ public class ProjectsController : ControllerBase
         if (!await _svc.SetTeamAsync(id, items)) return NotFound();
         return Ok(new { count = items.Count });
     }
+
+    /// <summary>整体替换项目用章情况（人员 + 用章类型 + 用章角色，与团队分工分开维护）。</summary>
+    [HttpPut("{id:int}/seals")]
+    public async Task<IActionResult> SetSeals(int id, List<ProjectService.SealItem> items)
+    {
+        if (!await _svc.SetSealsAsync(id, items)) return NotFound();
+        return Ok(new { count = items.Count });
+    }
 }
 
 [Authorize]

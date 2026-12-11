@@ -86,6 +86,10 @@ function projectDetail(p) {
     const m = memberOf(t.memberId)
     return { id: i + 1, memberId: t.memberId, name: m?.name ?? '', gender: m?.gender ?? 'M', avatarPath: m?.avatarPath ?? null, role: t.role, duty: t.duty, share: t.share }
   })
+  const seals = (p.seals || []).map((s, i) => {
+    const m = s.memberId ? memberOf(s.memberId) : null
+    return { id: i + 1, memberId: s.memberId ?? null, personName: s.personName ?? null, name: m?.name ?? s.personName, gender: m?.gender ?? null, avatarPath: m?.avatarPath ?? null, sealType: s.sealType, role: s.role }
+  })
   const contracts = db.links.filter(l => l.projectId === p.id).map(l => {
     const c = contractOf(l.contractId)
     if (!c) return null
@@ -109,7 +113,7 @@ function projectDetail(p) {
       submitAmount: p.submitAmount, approvedAmount: p.approvedAmount, reviewSubmitAmount: p.reviewSubmitAmount ?? null,
       fee: p.fee, description: p.description, createdAt: p.createdAt, updatedAt: p.updatedAt, createdBy: p.createdBy
     },
-    team, contracts, receipts,
+    team, seals, contracts, receipts,
     receivedTotal: sum(receipts.filter(r => r.isReceived), r => r.amount),
     invoicedTotal: sum(receipts, r => r.amount),
     files,
@@ -374,6 +378,13 @@ export function guestAdapter(config) {
     const p = projectOf(+m[1]); if (!p) return notFound(config, '项目')
     p.team = (body || []).map(it => ({ memberId: it.memberId, role: it.role, duty: it.duty ?? null, share: it.share }))
     return J({ count: p.team.length })
+  }
+  if ((m = M(/^\/projects\/(\d+)\/seals$/)) && method === 'put') {
+    const p = projectOf(+m[1]); if (!p) return notFound(config, '项目')
+    p.seals = (body || [])
+      .map(it => ({ memberId: it.memberId ?? null, personName: it.memberId ? null : (it.personName?.trim() || null), sealType: it.sealType, role: it.role }))
+      .filter(s => s.memberId || s.personName)
+    return J({ count: p.seals.length })
   }
 
   // ===== 收款（开票/确认收款/编辑/删除） =====

@@ -19,6 +19,9 @@ public class ProjectService
 
     public record TeamItem(int MemberId, string Role, decimal Share, string? Duty = null);
 
+    /// <summary>用章一条：人员二选一（MemberId 选成员 / PersonName 手填姓名），SealType/Role 走字典。</summary>
+    public record SealItem(int? MemberId, string? PersonName, string SealType, string Role);
+
     /// <summary>台账列表（服务端分页）：rows 为当前页，total 为筛选后总数，sums 为筛选后全量合计（造价口径与前端 priceOf 一致）。</summary>
     public async Task<object> ListAsync(string? q = null, string? status = null, string? bizType = null, int? ownerId = null, int? year = null, int page = 1, int pageSize = 15, string? professionalType = null)
     {
@@ -81,6 +84,21 @@ public class ProjectService
                 teamOut = new[] { new { Id = 0, MemberId = ownerId, om.Name, om.Gender, om.AvatarPath, Role = "项目负责人", Duty = (string?)"整体项目管理", Share = 100m } };
         }
 
+        // 用章情况（与团队分工分开维护）：成员姓名优先，手填姓名兜底
+        var seals = await (from s in _db.ProjectSeals
+                           join m in _db.Members on s.MemberId equals m.Id into gj
+                           from m in gj.DefaultIfEmpty()
+                           where s.ProjectId == id
+                           orderby s.Sort, s.Id
+                           select new
+                           {
+                               s.Id, s.MemberId, s.PersonName,
+                               Name = m != null ? m.Name : s.PersonName,
+                               Gender = m != null ? m.Gender : null,
+                               AvatarPath = m != null ? m.AvatarPath : null,
+                               s.SealType, s.Role
+                           }).ToListAsync();
+
         var contracts = await (from pc in _db.ProjectContracts
                                join c in _db.Contracts on pc.ContractId equals c.Id
                                where pc.ProjectId == id
@@ -138,6 +156,7 @@ public class ProjectService
                 p.SubmitAmount, p.ApprovedAmount, p.ReviewSubmitAmount, p.Fee, p.Description, p.CreatedAt, p.UpdatedAt, p.CreatedBy
             },
             Team = teamOut,
+            Seals = seals,
             Contracts = contracts,
             Receipts = receipts,
             ReceivedTotal = receipts.Where(r => r.IsReceived).Sum(r => r.Amount),
@@ -268,6 +287,7 @@ public class ProjectService
             (g.ProjectFileId != null && fileIds.Contains(g.ProjectFileId.Value)) ||
             (g.ProjectDocId != null && docIds.Contains(g.ProjectDocId.Value))));
         _db.ProjectMembers.RemoveRange(_db.ProjectMembers.Where(x => x.ProjectId == id));
+        _db.ProjectSeals.RemoveRange(_db.ProjectSeals.Where(x => x.ProjectId == id));
         _db.ProjectContracts.RemoveRange(_db.ProjectContracts.Where(x => x.ProjectId == id));
         _db.Receipts.RemoveRange(_db.Receipts.Where(x => x.ProjectId == id));
         _db.ProjectFiles.RemoveRange(files);
@@ -288,6 +308,31 @@ public class ProjectService
         _db.ProjectMembers.RemoveRange(_db.ProjectMembers.Where(x => x.ProjectId == id));
         foreach (var it in items)
             _db.ProjectMembers.Add(new ProjectMember { ProjectId = id, MemberId = it.MemberId, Role = it.Role, Duty = string.IsNullOrWhiteSpace(it.Duty) ? null : it.Duty.Trim(), Share = it.Share });
+        await _db.SaveChangesAsync();
+        return true;
+    }
+
+    /// <summary>整体替换项目用章情况（人员 + 用章类型 + 用章角色）：项目不存在返回 false。
+    /// 无人员（未选成员且未填姓名）的行直接丢弃；顺序按提交顺序落 Sort。</summary>
+    public async Task<bool> SetSealsAsync(int id, List<SealItem> items)
+    {
+        if (!await _db.Projects.AnyAsync(x => x.Id == id)) return false;
+        _db.ProjectSeals.RemoveRange(_db.ProjectSeals.Where(x => x.ProjectId == id));
+        var sort = 0;
+        foreach (var it in items)
+        {
+            var personName = string.IsNullOrWhiteSpace(it.PersonName) ? null : it.PersonName.Trim();
+            if (it.MemberId == null && personName == null) continue;
+            _db.ProjectSeals.Add(new ProjectSeal
+            {
+                ProjectId = id,
+                MemberId = it.MemberId,
+                PersonName = it.MemberId == null ? personName : null,
+                SealType = it.SealType,
+                Role = it.Role,
+                Sort = ++sort
+            });
+        }
         await _db.SaveChangesAsync();
         return true;
     }

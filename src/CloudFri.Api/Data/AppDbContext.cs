@@ -11,6 +11,7 @@ public class AppDbContext : DbContext
     public DbSet<Member> Members => Set<Member>();
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<ProjectMember> ProjectMembers => Set<ProjectMember>();
+    public DbSet<ProjectSeal> ProjectSeals => Set<ProjectSeal>();
     public DbSet<Contract> Contracts => Set<Contract>();
     public DbSet<ProjectContract> ProjectContracts => Set<ProjectContract>();
     public DbSet<Receipt> Receipts => Set<Receipt>();
