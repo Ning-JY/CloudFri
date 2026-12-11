@@ -9,6 +9,7 @@ import { useDicts } from '../stores/dicts'
 import TableTools from '../components/TableTools.vue'
 import Pager from '../components/Pager.vue'
 import UploadBtn from '../components/UploadBtn.vue'
+import DropZone from '../components/DropZone.vue'
 import { usePager } from '../composables/usePager'
 
 const router = useRouter()
@@ -157,6 +158,7 @@ const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.include
     <!-- 合同文件 -->
     <n-drawer v-model:show="showFiles" :width="560" placement="right">
       <n-drawer-content :title="'合同文件 · ' + (filesContract?.name || '')" closable>
+        <DropZone multiple hint="松开上传合同文件" :upload="uploadContractFile" @done="onContractFilesDone">
         <div style="display:flex;align-items:center;margin-bottom:12px">
           <span class="small mut">{{ files.length }} 个文件（合同扫描件、电子版等）</span>
           <div style="flex:1"></div>
@@ -171,7 +173,8 @@ const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.include
           <button class="icbtn b-slate" title="下载" @click="downloadContractFile(f)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>
           <button class="icbtn b-red" title="删除" @click="delContractFile(f)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
         </div>
-        <div v-if="!files.length" class="faint" style="text-align:center;padding:26px">暂无文件，点右上角上传合同扫描件</div>
+        <div v-if="!files.length" class="faint" style="text-align:center;padding:26px">暂无文件，把文件拖到这里或点右上角上传合同扫描件</div>
+        </DropZone>
       </n-drawer-content>
     </n-drawer>
 

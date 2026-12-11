@@ -12,6 +12,7 @@ import { useDicts } from '../stores/dicts'
 import TableTools from '../components/TableTools.vue'
 import Pager from '../components/Pager.vue'
 import UploadBtn from '../components/UploadBtn.vue'
+import DropZone from '../components/DropZone.vue'
 import { usePager } from '../composables/usePager'
 
 const route = useRoute()
@@ -668,9 +669,10 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
             <n-tag v-else type="warning" size="small" :bordered="false">已传 {{ gotCount }}/3</n-tag>
             <n-button size="small" type="primary" @click="newVersion">+ 新增版本</n-button>
           </div>
-          <div class="small faint" style="margin-bottom:10px">软件版 / 文档版 / 报告是一个整体版本；点「新增版本」，三类一起转入历史版本。</div>
+          <div class="small faint" style="margin-bottom:10px">软件版 / 文档版 / 报告是一个整体版本，文件可直接拖到对应分类块上上传；点「新增版本」，三类一起转入历史版本。</div>
           <div class="ftiles">
-            <div class="ftile" v-for="g in fileGroups" :key="g.key">
+            <DropZone class="ftile" v-for="g in fileGroups" :key="g.key" silent
+              :hint="`松开上传到「${g.label}」`" :upload="(f, p) => uploadDeliverable(g.key, f, p)" @done="onDeliverableUploaded">
               <div class="ftile-ic" :class="g.cls">
                 <svg v-if="g.key === 'Software'" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
                 <svg v-else-if="g.key === 'Document'" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
@@ -692,7 +694,7 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
                 <button v-if="g.cur" class="icbtn b-slate" title="下载" @click="downloadFile('deliverables', g.cur.id, g.cur.fileName)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>
                 <button v-if="g.cur" class="icbtn b-red" title="删除" @click="confirmDelete('删除当前版本中的该文件？', async () => { await api.delete(`/projects/${id}/files/deliverables/${g.cur.id}`); load() })"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
               </div>
-            </div>
+            </DropZone>
           </div>
           <div v-if="historyGroups.length" style="margin-top:10px;border-top:1px solid var(--line-soft);padding-top:8px">
             <div v-for="hg in historyGroups" :key="hg.key" style="margin-bottom:2px">
@@ -719,8 +721,9 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
 
         <div class="card">
           <div class="card-h"><span class="card-ic tl"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span><h3>项目资料</h3></div>
-          <div class="small faint" style="margin-bottom:4px">图纸、隐蔽资料、联系函等过程文件按分类归档，与成果文件分开保存。</div>
-          <div class="doc-cat" v-for="g in docGroups" :key="g.cat">
+          <div class="small faint" style="margin-bottom:4px">图纸、隐蔽资料、联系函等过程文件按分类归档，与成果文件分开保存；文件可直接拖到对应分类上上传（可多选）。</div>
+          <DropZone class="doc-cat" v-for="g in docGroups" :key="g.cat" multiple silent
+            :hint="`松开上传到「${g.cat}」`" :upload="(f, p) => uploadDoc(g.cat, f, p)" @done="(res) => onDocUploaded(g.cat, res)">
             <div style="display:flex;align-items:center;gap:9px;cursor:pointer;padding:3px 0" @click="openDocCat = openDocCat === g.cat ? '' : g.cat">
               <span class="role-tag" style="background:#eef4f0;display:inline-flex;padding:4px 5px"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#186140" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>
               <b style="font-size:13px">{{ g.cat }}</b>
@@ -741,7 +744,7 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
               <div v-if="!g.files.length" class="doc-f faint">暂无文件</div>
               <UploadBtn size="tiny" silent label="+ 上传到此分类" style="margin-top:4px" :upload="(f, p) => uploadDoc(g.cat, f, p)" @done="(res) => onDocUploaded(g.cat, res)" />
             </div>
-          </div>
+          </DropZone>
         </div>
       </div>
 

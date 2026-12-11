@@ -9,6 +9,7 @@ import { useDicts } from '../stores/dicts'
 import TableTools from '../components/TableTools.vue'
 import Pager from '../components/Pager.vue'
 import UploadBtn from '../components/UploadBtn.vue'
+import DropZone from '../components/DropZone.vue'
 import { usePager } from '../composables/usePager'
 
 const pagerProj = usePager()
@@ -190,11 +191,11 @@ const receiptColumns = computed(() => RECEIPT_COLUMNS.filter(c => receiptVisible
     </div>
 
     <div class="d-top2">
-      <div class="card">
+      <DropZone class="card" multiple hint="松开上传合同附件" :upload="uploadOne" @done="load">
         <div class="card-h"><span class="card-ic g"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></span><h3>合同附件</h3><div class="sp"></div>
           <UploadBtn label="上传附件（可多选）" type="primary" multiple :upload="uploadOne" @done="load" />
         </div>
-        <div v-if="!d.files.length" class="faint small">暂无附件，点右上角上传合同扫描件、电子版等，可一次多选多个文件。</div>
+        <div v-if="!d.files.length" class="faint small">暂无附件，把文件拖到这里或点右上角上传合同扫描件、电子版等，可一次多选多个文件。</div>
         <div v-for="f in d.files" :key="f.id" style="display:flex;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line-soft)">
           <div style="flex:1;min-width:0">
             <div class="fname" style="font-size:13.5px" :title="f.fileName">{{ f.fileName }}</div>
@@ -204,7 +205,7 @@ const receiptColumns = computed(() => RECEIPT_COLUMNS.filter(c => receiptVisible
           <button class="icbtn b-slate" title="下载" @click="downloadFile(f)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>
           <button class="icbtn b-red" title="删除" @click="delFile(f)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
         </div>
-      </div>
+      </DropZone>
 
       <div class="card">
         <div class="card-h"><span class="card-ic o"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4z"/></svg></span><h3>本合同开票与收款</h3><div class="sp"></div>

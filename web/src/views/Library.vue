@@ -9,6 +9,7 @@ import { useDicts } from '../stores/dicts'
 import TableTools from '../components/TableTools.vue'
 import Pager from '../components/Pager.vue'
 import UploadBtn from '../components/UploadBtn.vue'
+import DropZone from '../components/DropZone.vue'
 import { usePager } from '../composables/usePager'
 
 const pager = usePager()
@@ -148,11 +149,13 @@ const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.include
     </div>
 
     <n-modal v-model:show="showUpload" preset="card" title="上传资料" style="width:480px;border-radius:16px">
+      <DropZone multiple :hint="`松开上传到「${upCat}」`" :upload="doUpload" @done="onUploaded">
       <n-form label-placement="top">
         <n-form-item label="分类"><n-select v-model:value="upCat" :options="CATS.map(c => ({ label: c, value: c }))" /></n-form-item>
         <n-form-item label="显示名称（可空，默认取文件名；仅单个文件时生效）"><n-input v-model:value="upName" /></n-form-item>
       </n-form>
-      <p class="small faint" style="margin:0">可一次多选多个文件批量上传，同一批共用上面选的分类；批量时显示名称不生效，各文件用自己的文件名。</p>
+      <p class="small faint" style="margin:0">可把文件直接拖到本窗口上传，也可点下方按钮多选；同一批共用上面选的分类，批量时显示名称不生效，各文件用自己的文件名。</p>
+      </DropZone>
       <template #footer>
         <div style="display:flex;justify-content:flex-end;gap:10px;align-items:center">
           <n-button @click="showUpload = false">取消</n-button>
