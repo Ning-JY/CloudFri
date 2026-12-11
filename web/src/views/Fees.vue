@@ -204,7 +204,7 @@ const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.include
         <n-form-item label="所属合同（可选）">
           <n-select v-model:value="rf.contractId" clearable :options="rfContracts.map(c => ({ label: c.no + ' · ' + c.name, value: c.id }))" :placeholder="rf.projectId ? '未指定合同' : '先选择项目'" />
         </n-form-item>
-        <n-form-item label="开票日期"><n-date-picker v-model:formatted-value="rf.date" value-format="yyyy-MM-dd" type="date" style="width:100%" /></n-form-item>
+        <n-form-item label="开票日期"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="rf.date" value-format="yyyy-MM-dd" type="date" style="width:100%" /></n-form-item>
         <n-form-item label="发票号"><n-input v-model:value="rf.invoiceNo" placeholder="发票号码（可后补）" /></n-form-item>
         <n-form-item label="金额（万元）"><n-input-number v-model:value="rf.amount" :min="0" style="width:100%" /></n-form-item>
         <n-grid :cols="2" :x-gap="12">

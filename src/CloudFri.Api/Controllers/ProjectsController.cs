@@ -13,8 +13,8 @@ public class ProjectsController : ControllerBase
     public ProjectsController(ProjectService svc) => _svc = svc;
 
     [HttpGet]
-    public async Task<IActionResult> List(string? q = null, string? status = null, string? bizType = null, int? ownerId = null, int? year = null, int page = 1, int pageSize = 15)
-        => Ok(await _svc.ListAsync(q, status, bizType, ownerId, year, page, pageSize));
+    public async Task<IActionResult> List(string? q = null, string? status = null, string? bizType = null, int? ownerId = null, int? year = null, int page = 1, int pageSize = 15, string? professionalType = null)
+        => Ok(await _svc.ListAsync(q, status, bizType, ownerId, year, page, pageSize, professionalType));
 
     [HttpGet("{id:int}")]
     public async Task<IActionResult> Detail(int id)
@@ -27,16 +27,27 @@ public class ProjectsController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create(ProjectService.ProjectReq req)
     {
-        var p = await _svc.CreateAsync(req, User.DisplayName());
-        return Ok(new { p.Id, p.Code });
+        var (p, error) = await _svc.CreateAsync(req, User.DisplayName());
+        if (error != null) return BadRequest(new { message = error });
+        return Ok(new { p!.Id, p.Code });
     }
 
     [HttpPut("{id:int}")]
     public async Task<IActionResult> Update(int id, ProjectService.ProjectReq req)
     {
-        var p = await _svc.UpdateAsync(id, req);
+        var (p, error) = await _svc.UpdateAsync(id, req);
+        if (error != null) return BadRequest(new { message = error });
         if (p == null) return NotFound();
         return Ok(new { p.Id });
+    }
+
+    /// <summary>获取报告编号：按 ZJ-年份-序号 自动取号并落库，返回新编号。</summary>
+    [HttpPost("{id:int}/report-no")]
+    public async Task<IActionResult> AssignReportNo(int id)
+    {
+        var no = await _svc.AssignReportNoAsync(id);
+        if (no == null) return NotFound();
+        return Ok(new { reportNo = no });
     }
 
     [HttpDelete("{id:int}")]

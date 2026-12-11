@@ -486,6 +486,9 @@ namespace CloudFri.Api.Data.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<string>("ArchiveNo")
+                        .HasColumnType("longtext");
+
                     b.Property<string>("BizType")
                         .IsRequired()
                         .HasColumnType("longtext");
@@ -526,6 +529,9 @@ namespace CloudFri.Api.Data.Migrations
 
                     b.Property<int?>("OwnerMemberId")
                         .HasColumnType("int");
+
+                    b.Property<string>("ProfessionalType")
+                        .HasColumnType("longtext");
 
                     b.Property<DateOnly?>("ReportDate")
                         .HasColumnType("date");

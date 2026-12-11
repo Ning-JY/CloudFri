@@ -74,7 +74,7 @@ const notFound = (config, what = '记录') => fail(config, 404, what + '不存�
 function projectListRow(p) {
   const recs = db.receipts.filter(r => r.projectId === p.id)
   return {
-    id: p.id, code: p.code, name: p.name, client: p.client, bizType: p.bizType, status: p.status,
+    id: p.id, code: p.code, name: p.name, client: p.client, bizType: p.bizType, professionalType: p.professionalType ?? null, status: p.status,
     ownerMemberId: p.ownerMemberId, acceptedDate: p.acceptedDate, submitAmount: p.submitAmount,
     approvedAmount: p.approvedAmount, fee: p.fee, createdBy: p.createdBy, createdAt: p.createdAt,
     received: sum(recs.filter(r => r.isReceived), r => r.amount),
@@ -103,10 +103,10 @@ function projectDetail(p) {
   return {
     project: {
       id: p.id, code: p.code, name: p.name, client: p.client, contactName: p.contactName, contactPhone: p.contactPhone,
-      bizType: p.bizType, scale: p.scale, status: p.status, ownerMemberId: p.ownerMemberId,
+      bizType: p.bizType, professionalType: p.professionalType ?? null, scale: p.scale, status: p.status, ownerMemberId: p.ownerMemberId,
       ownerName: p.ownerMemberId ? (memberOf(p.ownerMemberId)?.name ?? null) : null,
-      acceptedDate: p.acceptedDate, dueDate: p.dueDate, reportDate: p.reportDate, reportNo: p.reportNo,
-      submitAmount: p.submitAmount, approvedAmount: p.approvedAmount,
+      acceptedDate: p.acceptedDate, dueDate: p.dueDate, reportDate: p.reportDate, reportNo: p.reportNo, archiveNo: p.archiveNo ?? null,
+      submitAmount: p.submitAmount, approvedAmount: p.approvedAmount, reviewSubmitAmount: p.reviewSubmitAmount ?? null,
       fee: p.fee, description: p.description, createdAt: p.createdAt, updatedAt: p.updatedAt, createdBy: p.createdBy
     },
     team, contracts, receipts,
@@ -306,6 +306,7 @@ export function guestAdapter(config) {
     if (params.q) { const q = String(params.q); rows = rows.filter(r => r.name.includes(q) || r.client.includes(q) || r.code.includes(q)) }
     if (params.status) rows = rows.filter(r => r.status === params.status)
     if (params.bizType) rows = rows.filter(r => r.bizType === params.bizType)
+    if (params.professionalType) rows = rows.filter(r => r.professionalType === params.professionalType)
     if (params.ownerId) rows = rows.filter(r => r.ownerMemberId === +params.ownerId)
     if (params.year) rows = rows.filter(r => r.acceptedDate && r.acceptedDate.startsWith(String(params.year)))
     rows.sort((a, b) => (b.acceptedDate || '').localeCompare(a.acceptedDate || '') || b.id - a.id)
@@ -315,14 +316,17 @@ export function guestAdapter(config) {
     return J({ rows: pageOf(rows, params), total: rows.length, sums })
   }
   if (path === '/projects' && method === 'post') {
+    if (body.reportNo?.trim() && db.projects.some(x => x.reportNo === body.reportNo.trim()))
+      return fail(config, 400, `报告编号「${body.reportNo.trim()}」已被其他项目使用，不能重复`)
     const year = (body.acceptedDate || today()).slice(0, 4)
     const count = db.projects.filter(p => p.code.startsWith(`ZJ-${year}-`)).length
     const p = {
       id: nid(), code: `ZJ-${year}-${String(count + 1).padStart(3, '0')}`,
       name: body.name, client: body.client, contactName: body.contactName ?? null, contactPhone: body.contactPhone ?? null,
-      bizType: body.bizType, scale: body.scale ?? null, status: body.status, ownerMemberId: body.ownerMemberId ?? null,
-      acceptedDate: body.acceptedDate ?? null, dueDate: body.dueDate ?? null, reportDate: body.reportDate ?? null, reportNo: body.reportNo ?? null,
-      submitAmount: body.submitAmount ?? null, approvedAmount: body.approvedAmount ?? null,
+      bizType: body.bizType, professionalType: body.professionalType ?? null, scale: body.scale ?? null, status: body.status, ownerMemberId: body.ownerMemberId ?? null,
+      acceptedDate: body.acceptedDate ?? null, dueDate: body.dueDate ?? null, reportDate: body.reportDate ?? null,
+      reportNo: body.reportNo?.trim() || null, archiveNo: body.archiveNo?.trim() || null,
+      submitAmount: body.submitAmount ?? null, approvedAmount: body.approvedAmount ?? null, reviewSubmitAmount: body.reviewSubmitAmount ?? null,
       fee: body.fee ?? 0, description: body.description ?? null,
       createdBy: '访客', createdAt: nowIso(), updatedAt: nowIso(),
       team: body.ownerMemberId ? [{ memberId: body.ownerMemberId, role: '项目负责人', duty: '整体项目管理', share: 100 }] : []
@@ -335,14 +339,26 @@ export function guestAdapter(config) {
   }
   if ((m = M(/^\/projects\/(\d+)$/)) && method === 'put') {
     const p = projectOf(+m[1]); if (!p) return notFound(config, '项目')
+    if (body.reportNo?.trim() && db.projects.some(x => x.id !== p.id && x.reportNo === body.reportNo.trim()))
+      return fail(config, 400, `报告编号「${body.reportNo.trim()}」已被其他项目使用，不能重复`)
     Object.assign(p, {
       name: body.name, client: body.client, contactName: body.contactName ?? null, contactPhone: body.contactPhone ?? null,
-      bizType: body.bizType, scale: body.scale ?? null, status: body.status, ownerMemberId: body.ownerMemberId ?? null,
-      acceptedDate: body.acceptedDate ?? null, dueDate: body.dueDate ?? null, reportDate: body.reportDate ?? null, reportNo: body.reportNo ?? null,
-      submitAmount: body.submitAmount ?? null, approvedAmount: body.approvedAmount ?? null,
+      bizType: body.bizType, professionalType: body.professionalType ?? null, scale: body.scale ?? null, status: body.status, ownerMemberId: body.ownerMemberId ?? null,
+      acceptedDate: body.acceptedDate ?? null, dueDate: body.dueDate ?? null, reportDate: body.reportDate ?? null,
+      reportNo: body.reportNo?.trim() || null, archiveNo: body.archiveNo?.trim() || null,
+      submitAmount: body.submitAmount ?? null, approvedAmount: body.approvedAmount ?? null, reviewSubmitAmount: body.reviewSubmitAmount ?? null,
       fee: body.fee ?? 0, description: body.description ?? null, updatedAt: nowIso()
     })
     return J({ id: p.id })
+  }
+  if ((m = M(/^\/projects\/(\d+)\/report-no$/)) && method === 'post') {
+    const p = projectOf(+m[1]); if (!p) return notFound(config, '项目')
+    const prefix = `ZJ-${(p.reportDate || today()).slice(0, 4)}-`
+    const seqs = db.projects.map(x => x.reportNo).filter(no => no && no.startsWith(prefix))
+      .map(no => parseInt(no.slice(prefix.length), 10)).filter(n => !Number.isNaN(n))
+    p.reportNo = prefix + String((seqs.length ? Math.max(...seqs) : 0) + 1).padStart(3, '0')
+    p.updatedAt = nowIso()
+    return J({ reportNo: p.reportNo })
   }
   if ((m = M(/^\/projects\/(\d+)$/)) && method === 'delete') {
     const pid = +m[1]
@@ -463,14 +479,22 @@ export function guestAdapter(config) {
   }
   if (path === '/contracts' && method === 'post') {
     const year = (body.signDate || today()).slice(0, 4)
+    let no = body.no?.trim() || null
+    if (no && db.contracts.some(x => x.no === no)) return fail(config, 400, '合同编号已存在')
+    if (!no) {
+      const prefix = `HT-${year}-`
+      const seqs = db.contracts.map(x => x.no).filter(n => n && n.startsWith(prefix))
+        .map(n => parseInt(n.slice(prefix.length), 10)).filter(n => !Number.isNaN(n))
+      no = prefix + String((seqs.length ? Math.max(...seqs) : 0) + 1).padStart(3, '0')
+    }
     const c = {
-      id: nid(), no: body.no || `HT-${year}-${String(db.contracts.length + 1).padStart(3, '0')}`,
+      id: nid(), no,
       name: body.name, type: body.type, partyA: body.partyA ?? null, amount: body.amount ?? null,
       amountNote: body.amountNote ?? null, signDate: body.signDate ?? null, status: body.status,
       createdBy: '访客', createdAt: nowIso()
     }
     db.contracts.push(c)
-    return J({ id: c.id })
+    return J({ id: c.id, no: c.no })
   }
   if ((m = M(/^\/contracts\/(\d+)$/)) && method === 'get') {
     const c = contractOf(+m[1]); if (!c) return notFound(config, '合同')
@@ -494,7 +518,10 @@ export function guestAdapter(config) {
   }
   if ((m = M(/^\/contracts\/(\d+)$/)) && method === 'put') {
     const c = contractOf(+m[1]); if (!c) return notFound(config, '合同')
-    Object.assign(c, { no: body.no, name: body.name, type: body.type, partyA: body.partyA ?? null, amount: body.amount ?? null, amountNote: body.amountNote ?? null, signDate: body.signDate ?? null, status: body.status })
+    const no = body.no?.trim() || null
+    if (!no) return fail(config, 400, '合同编号不能为空')
+    if (db.contracts.some(x => x.id !== c.id && x.no === no)) return fail(config, 400, '合同编号已存在')
+    Object.assign(c, { no, name: body.name, type: body.type, partyA: body.partyA ?? null, amount: body.amount ?? null, amountNote: body.amountNote ?? null, signDate: body.signDate ?? null, status: body.status })
     return J({ id: c.id })
   }
   if ((m = M(/^\/contracts\/(\d+)$/)) && method === 'delete') {

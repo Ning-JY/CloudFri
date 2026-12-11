@@ -65,6 +65,8 @@ public class Project
     public string? ContactName { get; set; }
     public string? ContactPhone { get; set; }
     public string BizType { get; set; } = "结算审核";
+    /// <summary>专业类型（土建/安装/市政等，字典 ProfessionalType 维护，选填）。</summary>
+    public string? ProfessionalType { get; set; }
     public string? Scale { get; set; }
     public string Status { get; set; } = "编制中";
     public int? OwnerMemberId { get; set; }
@@ -72,6 +74,8 @@ public class Project
     public DateOnly? DueDate { get; set; }
     public DateOnly? ReportDate { get; set; }
     public string? ReportNo { get; set; }
+    /// <summary>归档编号（状态改「已归档」时手动填写）。</summary>
+    public string? ArchiveNo { get; set; }
     public decimal? SubmitAmount { get; set; }
     public decimal? ApprovedAmount { get; set; }
     /// <summary>预算评审送审金额（万元，仅预算评审类用）：委托方送审价，审减率＝(送审-预算)/送审，预算即 SubmitAmount。</summary>

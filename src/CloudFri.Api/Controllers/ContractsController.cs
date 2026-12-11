@@ -33,13 +33,14 @@ public class ContractsController : ControllerBase
     {
         var (c, error) = await _svc.CreateAsync(req, User.DisplayName());
         if (error != null) return BadRequest(new { message = error });
-        return Ok(new { c!.Id });
+        return Ok(new { c!.Id, c.No });
     }
 
     [HttpPut("{id:int}")]
     public async Task<IActionResult> Update(int id, ContractService.ContractReq req)
     {
-        var c = await _svc.UpdateAsync(id, req);
+        var (c, error) = await _svc.UpdateAsync(id, req);
+        if (error != null) return BadRequest(new { message = error });
         if (c == null) return NotFound();
         return Ok(new { c.Id });
     }

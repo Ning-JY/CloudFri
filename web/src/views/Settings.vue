@@ -86,7 +86,7 @@ const DEPT_COLUMNS = [
 ]
 
 // 字典
-const GROUP_NAMES = { BizType: '业务类型', ProjectStatus: '项目状态', ContractType: '合同类型', TeamRole: '团队角色', DocCategory: '项目资料分类', LibCategory: '资料库分类', CertCategory: '证件类别' }
+const GROUP_NAMES = { BizType: '业务类型', ProfessionalType: '专业类型', ProjectStatus: '项目状态', ContractType: '合同类型', TeamRole: '团队角色', DocCategory: '项目资料分类', LibCategory: '资料库分类', CertCategory: '证件类别' }
 const showDict = ref(false)
 const df = ref({})
 function openDict(group) { df.value = { group, name: '', sort: dictStore.rows(group).length + 1 }; showDict.value = true }

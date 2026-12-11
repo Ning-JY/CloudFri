@@ -289,8 +289,8 @@ const memberColumns = computed(() => MEMBER_COLUMNS.filter(c => memberVisibleKey
         </n-grid>
         <n-form-item label="证件名称"><n-input v-model:value="cf.name" placeholder="如：一级造价工程师注册证书" /></n-form-item>
         <n-grid :cols="2" :x-gap="12">
-          <n-form-item-gi label="发证日期"><n-date-picker v-model:formatted-value="cf.issueDate" value-format="yyyy-MM-dd" type="date" clearable style="width:100%" /></n-form-item-gi>
-          <n-form-item-gi label="有效期至"><n-date-picker v-model:formatted-value="cf.expiryDate" value-format="yyyy-MM-dd" type="date" clearable style="width:100%" /></n-form-item-gi>
+          <n-form-item-gi label="发证日期"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="cf.issueDate" value-format="yyyy-MM-dd" type="date" clearable style="width:100%" /></n-form-item-gi>
+          <n-form-item-gi label="有效期至"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="cf.expiryDate" value-format="yyyy-MM-dd" type="date" clearable style="width:100%" /></n-form-item-gi>
         </n-grid>
         <div class="small faint" style="margin:-6px 0 10px">有效期至留空 = 长期有效（如身份证、毕业证）</div>
         <n-form-item label="备注"><n-input v-model:value="cf.remark" type="textarea" :rows="2" placeholder="如：注册单位、继续教育情况等" /></n-form-item>

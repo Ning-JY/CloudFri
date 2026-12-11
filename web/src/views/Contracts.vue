@@ -46,10 +46,10 @@ function openCreate() {
 }
 // 编辑/删除不在列表里操作：统一进合同详情页（点行进入）。
 async function save() {
-  if (!cf.value.no || !cf.value.name) { message.warning('请填写合同编号和名称'); return }
+  if (!cf.value.name) { message.warning('请填写合同名称'); return }
   try {
-    await api.post('/contracts', cf.value)
-    message.success('已保存')
+    const { data } = await api.post('/contracts', { ...cf.value, no: (cf.value.no || '').trim() || null })
+    message.success('已保存，合同编号 ' + data.no)
     showForm.value = false
     load()
   } catch (e) { message.error(errMsg(e)) }
@@ -132,13 +132,13 @@ const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.include
       <n-drawer-content title="新建合同" closable>
         <n-form label-placement="top">
           <n-grid :cols="2" :x-gap="12">
-            <n-form-item-gi label="合同编号 *"><n-input v-model:value="cf.no" placeholder="如 HT-2026-001" /></n-form-item-gi>
+            <n-form-item-gi label="合同编号"><n-input v-model:value="cf.no" placeholder="留空自动生成 HT-年份-序号" /></n-form-item-gi>
             <n-form-item-gi label="合同类型"><n-select v-model:value="cf.type" :options="TYPES.map(t=>({label:t,value:t}))" /></n-form-item-gi>
           </n-grid>
           <n-form-item label="合同名称 *"><n-input v-model:value="cf.name" /></n-form-item>
           <n-grid :cols="2" :x-gap="12">
             <n-form-item-gi label="甲方（委托方）"><n-input v-model:value="cf.partyA" /></n-form-item-gi>
-            <n-form-item-gi label="签订日期"><n-date-picker v-model:formatted-value="cf.signDate" value-format="yyyy-MM-dd" type="date" clearable style="width:100%" /></n-form-item-gi>
+            <n-form-item-gi label="签订日期"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="cf.signDate" value-format="yyyy-MM-dd" type="date" clearable style="width:100%" /></n-form-item-gi>
             <n-form-item-gi label="合同金额（万元）"><n-input-number v-model:value="cf.amount" :min="0" clearable style="width:100%" placeholder="框架合同可留空" /></n-form-item-gi>
             <n-form-item-gi label="金额备注"><n-input v-model:value="cf.amountNote" placeholder="如：按实结算" /></n-form-item-gi>
             <n-form-item-gi label="状态"><n-select v-model:value="cf.status" :options="['履行中','已完成','已终止'].map(t=>({label:t,value:t}))" /></n-form-item-gi>

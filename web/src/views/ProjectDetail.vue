@@ -28,6 +28,7 @@ const previewRef = ref(null)
 // 业务类型/状态/团队角色/资料分类统一走全站字典（设置里维护后即生效），store 有兜底值
 const dicts = useDicts()
 const BIZ_TYPES = computed(() => dicts.names('BizType'))
+const PROF_TYPES = computed(() => dicts.names('ProfessionalType'))
 const STATUSES = computed(() => dicts.names('ProjectStatus'))
 const ROLES = computed(() => dicts.names('TeamRole'))
 const DOC_CATS = computed(() => dicts.names('DocCategory'))
@@ -114,9 +115,10 @@ const editAmtVal = ref(null)
 function projectPayload(v, overrides = {}) {
   return {
     name: v.name, client: v.client, contactName: v.contactName, contactPhone: v.contactPhone,
-    bizType: v.bizType, scale: v.scale, status: v.status, ownerMemberId: v.ownerMemberId,
-    acceptedDate: v.acceptedDate, dueDate: v.dueDate, reportDate: v.reportDate, reportNo: v.reportNo,
+    bizType: v.bizType, professionalType: v.professionalType ?? null, scale: v.scale, status: v.status, ownerMemberId: v.ownerMemberId,
+    acceptedDate: v.acceptedDate, dueDate: v.dueDate, reportDate: v.reportDate, reportNo: v.reportNo, archiveNo: v.archiveNo ?? null,
     submitAmount: v.submitAmount, approvedAmount: v.approvedAmount, fee: v.fee || 0, description: v.description,
+    reviewSubmitAmount: v.reviewSubmitAmount ?? null,
     ...overrides
   }
 }
@@ -339,14 +341,45 @@ function confirmDelete(text, fn) {
   dialog.warning({ title: '确认删除', content: text, positiveText: '删除', negativeText: '取消', onPositiveClick: fn })
 }
 
-// 更改状态（头部按钮下拉直接切换，不必打开编辑弹窗）
+// 更改状态（头部按钮下拉直接切换，不必打开编辑弹窗）；改「已归档」时先弹窗填归档编号
 const statusOptions = computed(() => STATUSES.value.map(s => ({ label: s, key: s, disabled: p.value?.status === s })))
 async function changeStatus(key) {
+  if (key === '已归档') { archiveNoInput.value = p.value.archiveNo || ''; showArchive.value = true; return }
   try {
     await api.put('/projects/' + id, projectPayload(p.value, { status: key }))
     message.success('状态已改为「' + key + '」')
     await load()
   } catch (e) { message.error(errMsg(e)) }
+}
+const showArchive = ref(false)
+const archiveNoInput = ref('')
+async function confirmArchive() {
+  const no = archiveNoInput.value.trim()
+  if (!no) { message.warning('请填写归档编号'); return }
+  try {
+    await api.put('/projects/' + id, projectPayload(p.value, { status: '已归档', archiveNo: no }))
+    message.success('已归档，归档编号 ' + no)
+    showArchive.value = false
+    await load()
+  } catch (e) { message.error(errMsg(e)) }
+}
+
+// 获取报告编号：后端按 ZJ-年份-序号 取号落库；已有编号时先确认（旧号作废、拿新号）
+async function assignReportNo() {
+  const doAssign = async () => {
+    try {
+      const { data } = await api.post('/projects/' + id + '/report-no')
+      message.success('报告编号 ' + data.reportNo)
+      await load()
+    } catch (e) { message.error(errMsg(e)) }
+  }
+  if (p.value.reportNo) {
+    dialog.warning({
+      title: '重新获取报告编号',
+      content: '当前报告编号为「' + p.value.reportNo + '」，重新获取将按规则取一个新号，旧号作废。确定继续？',
+      positiveText: '取新号', negativeText: '取消', onPositiveClick: doAssign
+    })
+  } else await doAssign()
 }
 
 // 编辑项目
@@ -357,6 +390,7 @@ function openEdit() {
   showEdit.value = true
 }
 async function saveEdit() {
+  if (ef.value.status === '已归档' && !(ef.value.archiveNo || '').trim()) { message.warning('状态为「已归档」时请填写归档编号'); return }
   try {
     await api.put('/projects/' + id, projectPayload(ef.value))
     message.success('已保存')
@@ -504,7 +538,10 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
             <span class="num faint">{{ p.code }}</span>
             <n-tag size="small" :type="p.status === '已归档' ? 'default' : p.status === '已出报告' ? 'success' : 'warning'" :bordered="false">{{ p.status }}</n-tag>
             <n-tag size="small" :bordered="false">{{ p.bizType }}</n-tag>
+            <n-tag v-if="p.professionalType" size="small" type="info" :bordered="false">{{ p.professionalType }}</n-tag>
             <span class="rpt-chip">报告编号：{{ p.reportNo || '—' }}</span>
+            <n-button size="tiny" @click="assignReportNo">获取报告编号</n-button>
+            <span v-if="p.archiveNo" class="rpt-chip">归档编号：{{ p.archiveNo }}</span>
           </div>
           <div class="d-title">{{ p.name }}</div>
           <div class="small mut" style="margin-top:6px">{{ p.client }}<span v-if="p.contactName"> · 联系人 {{ p.contactName }}<span v-if="p.contactPhone"> {{ p.contactPhone }}</span></span> · 负责人 {{ p.ownerName || '—' }} · 承接 {{ p.acceptedDate || '—' }}<span v-if="p.createdBy"> · 创建 {{ p.createdBy }} · {{ (p.createdAt || '').slice(0, 10) }}</span></div>
@@ -740,15 +777,17 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
         <n-grid :cols="2" :x-gap="12">
           <n-form-item-gi label="委托单位"><n-input v-model:value="ef.client" /></n-form-item-gi>
           <n-form-item-gi label="业务类型"><n-select v-model:value="ef.bizType" :options="BIZ_TYPES.map(t => ({ label: t, value: t }))" /></n-form-item-gi>
+          <n-form-item-gi label="专业类型"><n-select v-model:value="ef.professionalType" clearable :options="PROF_TYPES.map(t => ({ label: t, value: t }))" placeholder="选择专业类型（选填）" /></n-form-item-gi>
           <n-form-item-gi label="联系人"><n-input v-model:value="ef.contactName" /></n-form-item-gi>
           <n-form-item-gi label="联系电话"><n-input v-model:value="ef.contactPhone" /></n-form-item-gi>
           <n-form-item-gi label="项目规模"><n-input v-model:value="ef.scale" /></n-form-item-gi>
           <n-form-item-gi label="状态"><n-select v-model:value="ef.status" :options="STATUSES.map(t => ({ label: t, value: t }))" /></n-form-item-gi>
           <n-form-item-gi label="负责人"><n-select v-model:value="ef.ownerMemberId" clearable :options="members.map(m => ({ label: m.name, value: m.id }))" /></n-form-item-gi>
-          <n-form-item-gi label="报告编号"><n-input v-model:value="ef.reportNo" /></n-form-item-gi>
-          <n-form-item-gi label="承接日期"><n-date-picker v-model:formatted-value="ef.acceptedDate" value-format="yyyy-MM-dd" type="date" style="width:100%" /></n-form-item-gi>
-          <n-form-item-gi label="要求完成"><n-date-picker v-model:formatted-value="ef.dueDate" value-format="yyyy-MM-dd" type="date" clearable style="width:100%" /></n-form-item-gi>
-          <n-form-item-gi label="出报告日期"><n-date-picker v-model:formatted-value="ef.reportDate" value-format="yyyy-MM-dd" type="date" clearable style="width:100%" /></n-form-item-gi>
+          <n-form-item-gi label="报告编号"><n-input v-model:value="ef.reportNo" placeholder="可手动填写，保存时查重" /></n-form-item-gi>
+          <n-form-item-gi label="归档编号"><n-input v-model:value="ef.archiveNo" placeholder="归档时填写" /></n-form-item-gi>
+          <n-form-item-gi label="承接日期"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="ef.acceptedDate" value-format="yyyy-MM-dd" type="date" style="width:100%" /></n-form-item-gi>
+          <n-form-item-gi label="要求完成"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="ef.dueDate" value-format="yyyy-MM-dd" type="date" clearable style="width:100%" /></n-form-item-gi>
+          <n-form-item-gi label="出报告日期"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="ef.reportDate" value-format="yyyy-MM-dd" type="date" clearable style="width:100%" /></n-form-item-gi>
           <n-form-item-gi label="咨询费应收（万元）"><n-input-number v-model:value="ef.fee" :min="0" style="width:100%" /></n-form-item-gi>
           <n-form-item-gi v-if="ef.bizType === '结算审核' || ef.bizType === '预算评审'" label="送审金额（万元）"><n-input-number v-model:value="ef.submitAmount" :min="0" style="width:100%" /></n-form-item-gi>
           <n-form-item-gi v-if="ef.bizType === '结算审核' || ef.bizType === '预算评审'" label="审定金额（万元）"><n-input-number v-model:value="ef.approvedAmount" :min="0" style="width:100%" /></n-form-item-gi>
@@ -761,6 +800,19 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
         <div style="display:flex;justify-content:flex-end;gap:10px">
           <n-button @click="showEdit = false">取消</n-button>
           <n-button type="primary" @click="saveEdit">保存</n-button>
+        </div>
+      </template>
+    </n-modal>
+
+    <!-- 归档：填归档编号后状态才切「已归档」 -->
+    <n-modal v-model:show="showArchive" preset="card" title="项目归档" style="width:400px;border-radius:16px">
+      <n-form label-placement="top">
+        <n-form-item label="归档编号 *"><n-input v-model:value="archiveNoInput" placeholder="如：2026-001" @keyup.enter="confirmArchive" /></n-form-item>
+      </n-form>
+      <template #footer>
+        <div style="display:flex;justify-content:flex-end;gap:10px">
+          <n-button @click="showArchive = false">取消</n-button>
+          <n-button type="primary" @click="confirmArchive">确认归档</n-button>
         </div>
       </template>
     </n-modal>
@@ -807,7 +859,7 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
     <!-- 新增开票（登记发票，确认收款是后续第二步） -->
     <n-modal v-model:show="showReceipt" preset="card" title="新增开票" style="width:480px;border-radius:16px">
       <n-form label-placement="top">
-        <n-form-item label="开票日期"><n-date-picker v-model:formatted-value="rf.date" value-format="yyyy-MM-dd" type="date" style="width:100%" /></n-form-item>
+        <n-form-item label="开票日期"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="rf.date" value-format="yyyy-MM-dd" type="date" style="width:100%" /></n-form-item>
         <n-form-item label="发票号"><n-input v-model:value="rf.invoiceNo" placeholder="发票号码（可后补）" /></n-form-item>
         <n-form-item label="金额（万元）"><n-input-number v-model:value="rf.amount" :min="0" style="width:100%" /></n-form-item>
         <n-form-item label="所属合同（可选）">
@@ -835,7 +887,7 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
     <n-modal v-model:show="showConfirm" preset="card" title="确认收款" style="width:400px;border-radius:16px">
       <p class="small mut" style="margin:0 0 12px">确认这笔 {{ cfRow ? fmt(cfRow.amount) : '' }} 万元已经到账？</p>
       <n-form label-placement="top">
-        <n-form-item label="到账日期"><n-date-picker v-model:formatted-value="cfDate" value-format="yyyy-MM-dd" type="date" style="width:100%" /></n-form-item>
+        <n-form-item label="到账日期"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="cfDate" value-format="yyyy-MM-dd" type="date" style="width:100%" /></n-form-item>
       </n-form>
       <template #footer>
         <div style="display:flex;justify-content:flex-end;gap:10px">

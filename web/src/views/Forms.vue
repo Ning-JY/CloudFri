@@ -154,7 +154,7 @@ const columns = [
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 14px">
             <n-form-item v-for="f in schemaOf(curTpl).fields" :key="f.k" :label="f.lb" :style="f.w === 2 ? 'grid-column:1/-1' : ''">
               <n-select v-if="f.type === 'sel'" v-model:value="formData[f.k]" :options="f.opts.map(o => ({ label: o, value: o }))" />
-              <n-date-picker v-else-if="f.type === 'date'" v-model:formatted-value="formData[f.k]" value-format="yyyy-MM-dd" type="date" style="width:100%" />
+              <n-date-picker fast-year-select fast-month-select v-else-if="f.type === 'date'" v-model:formatted-value="formData[f.k]" value-format="yyyy-MM-dd" type="date" style="width:100%" />
               <n-input v-else v-model:value="formData[f.k]" :placeholder="f.ph || ''" />
             </n-form-item>
           </div>

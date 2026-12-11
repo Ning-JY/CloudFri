@@ -98,7 +98,7 @@ async function save() {
   <n-modal :show="show" @update:show="(v) => emit('update:show', v)" preset="card" title="编辑开票" style="width:480px;border-radius:16px">
     <n-form label-placement="top">
       <n-form-item v-if="projectLabel" label="项目"><n-input :value="projectLabel" disabled /></n-form-item>
-      <n-form-item label="开票日期"><n-date-picker v-model:formatted-value="f.date" value-format="yyyy-MM-dd" type="date" style="width:100%" /></n-form-item>
+      <n-form-item label="开票日期"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="f.date" value-format="yyyy-MM-dd" type="date" style="width:100%" /></n-form-item>
       <n-form-item label="发票号"><n-input v-model:value="f.invoiceNo" placeholder="发票号码" /></n-form-item>
       <n-form-item label="发票文件">
         <div v-if="invName" style="display:flex;align-items:center;gap:8px;width:100%">
@@ -122,7 +122,7 @@ async function save() {
         <n-form-item-gi label="收款状态">
           <n-select v-model:value="f.isReceived" :options="[{ label: '已开票 · 待收款', value: false }, { label: '已收款', value: true }]" />
         </n-form-item-gi>
-        <n-form-item-gi v-if="f.isReceived" label="到账日期"><n-date-picker v-model:formatted-value="f.receivedDate" value-format="yyyy-MM-dd" type="date" style="width:100%" /></n-form-item-gi>
+        <n-form-item-gi v-if="f.isReceived" label="到账日期"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="f.receivedDate" value-format="yyyy-MM-dd" type="date" style="width:100%" /></n-form-item-gi>
       </n-grid>
     </n-form>
     <template #footer>

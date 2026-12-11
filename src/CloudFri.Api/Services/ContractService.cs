@@ -11,7 +11,7 @@ public class ContractService
     private readonly FileStorage _storage;
     public ContractService(AppDbContext db, FileStorage storage) { _db = db; _storage = storage; }
 
-    public record ContractReq(string No, string Name, string Type, string? PartyA,
+    public record ContractReq(string? No, string Name, string Type, string? PartyA,
         decimal? Amount, string? AmountNote, DateOnly? SignDate, string? Status);
     public record LinkReq(int ProjectId, bool IsPrimary);
 
@@ -77,31 +77,59 @@ public class ContractService
         };
     }
 
-    /// <summary>新建合同：编号已存在时返回错误信息。</summary>
+    /// <summary>
+    /// 新建合同：编号手填时查重；留空时按 HT-年份-三位序号 自动生成
+    /// （年份取签订日期，无签订日期取当前年；序号为该前缀下最大序号 + 1，撞号重试）。
+    /// </summary>
     public async Task<(Contract? Contract, string? Error)> CreateAsync(ContractReq req, string createdBy)
     {
-        if (await _db.Contracts.AnyAsync(x => x.No == req.No))
+        var no = req.No?.Trim();
+        if (!string.IsNullOrEmpty(no) && await _db.Contracts.AnyAsync(x => x.No == no))
             return (null, "合同编号已存在");
-        var c = new Contract
+        var autoPrefix = $"HT-{req.SignDate?.Year ?? DateTime.Now.Year}-";
+        for (var attempt = 0; ; attempt++)
         {
-            No = req.No, Name = req.Name, Type = req.Type, PartyA = req.PartyA,
-            Amount = req.Amount, AmountNote = req.AmountNote, SignDate = req.SignDate, Status = req.Status,
-            CreatedBy = createdBy
-        };
-        _db.Contracts.Add(c);
-        await _db.SaveChangesAsync();
-        return (c, null);
+            if (string.IsNullOrEmpty(no))
+            {
+                var maxNo = await _db.Contracts.Where(x => x.No.StartsWith(autoPrefix))
+                    .OrderByDescending(x => x.No).Select(x => x.No).FirstOrDefaultAsync();
+                var seq = maxNo != null && int.TryParse(maxNo.AsSpan(autoPrefix.Length), out var n) ? n + 1 : 1;
+                no = autoPrefix + seq.ToString("D3");
+            }
+            var c = new Contract
+            {
+                No = no, Name = req.Name, Type = req.Type, PartyA = req.PartyA,
+                Amount = req.Amount, AmountNote = req.AmountNote, SignDate = req.SignDate, Status = req.Status,
+                CreatedBy = createdBy
+            };
+            _db.Contracts.Add(c);
+            try
+            {
+                await _db.SaveChangesAsync();
+                return (c, null);
+            }
+            catch (DbUpdateException) when (attempt < 4 && string.IsNullOrEmpty(req.No?.Trim()))
+            {
+                // 自动取号与落库非原子，并发新建撞唯一索引时重新取号
+                _db.Entry(c).State = EntityState.Detached;
+                no = null;
+            }
+        }
     }
 
-    /// <summary>更新合同：不存在返回 null。</summary>
-    public async Task<Contract?> UpdateAsync(int id, ContractReq req)
+    /// <summary>更新合同：不存在返回 (null, null)；编号为空或与其他合同重复时返回错误。</summary>
+    public async Task<(Contract? Contract, string? Error)> UpdateAsync(int id, ContractReq req)
     {
         var c = await _db.Contracts.FindAsync(id);
-        if (c == null) return null;
-        c.No = req.No; c.Name = req.Name; c.Type = req.Type; c.PartyA = req.PartyA;
+        if (c == null) return (null, null);
+        var no = req.No?.Trim();
+        if (string.IsNullOrEmpty(no)) return (null, "合同编号不能为空");
+        if (await _db.Contracts.AnyAsync(x => x.No == no && x.Id != id))
+            return (null, "合同编号已存在");
+        c.No = no; c.Name = req.Name; c.Type = req.Type; c.PartyA = req.PartyA;
         c.Amount = req.Amount; c.AmountNote = req.AmountNote; c.SignDate = req.SignDate; c.Status = req.Status;
         await _db.SaveChangesAsync();
-        return c;
+        return (c, null);
     }
 
     /// <summary>

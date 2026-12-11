@@ -357,6 +357,10 @@ body.dark .tpl-card { background: rgba(255, 255, 255, .03); }
 body.dark .collapse-btn:hover { background: rgba(47, 158, 104, .12); }
 body.dark .dict-row:hover { background: rgba(47, 158, 104, .10); }
 
+/* 弹窗标题栏可拖拽移动（utils/dragModal.js 全站统一实现） */
+.n-modal .n-card-header { cursor: move; user-select: none; }
+.n-modal .n-card-header .n-card-header__close { cursor: pointer; }
+
 /* 打印：只出主内容区（其他费测算等页面打印用），藏侧边栏与顶栏 */
 @media print {
   .side, .topbar { display: none !important; }

@@ -65,6 +65,14 @@ public static class SeedData
                 db.DictItems.Add(new DictItem { Group = "CertCategory", Name = certCats[i], Sort = i + 1 });
         }
 
+        // 专业类型（项目登记用）：同上，存量库幂等补齐，之后在字典维护里增删排序
+        if (!await db.DictItems.AnyAsync(x => x.Group == "ProfessionalType"))
+        {
+            var profTypes = new[] { "土建", "安装", "市政", "园林", "水利", "公路", "其他" };
+            for (var i = 0; i < profTypes.Length; i++)
+                db.DictItems.Add(new DictItem { Group = "ProfessionalType", Name = profTypes[i], Sort = i + 1 });
+        }
+
         if (!await db.FormTemplates.AnyAsync())
         {
             db.FormTemplates.AddRange(

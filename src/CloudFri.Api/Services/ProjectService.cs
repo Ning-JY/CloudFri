@@ -15,18 +15,19 @@ public class ProjectService
         string BizType, string? Scale, string Status, int? OwnerMemberId,
         DateOnly? AcceptedDate, DateOnly? DueDate, DateOnly? ReportDate, string? ReportNo,
         decimal? SubmitAmount, decimal? ApprovedAmount, decimal Fee, string? Description,
-        decimal? ReviewSubmitAmount = null);
+        decimal? ReviewSubmitAmount = null, string? ProfessionalType = null, string? ArchiveNo = null);
 
     public record TeamItem(int MemberId, string Role, decimal Share, string? Duty = null);
 
     /// <summary>台账列表（服务端分页）：rows 为当前页，total 为筛选后总数，sums 为筛选后全量合计（造价口径与前端 priceOf 一致）。</summary>
-    public async Task<object> ListAsync(string? q = null, string? status = null, string? bizType = null, int? ownerId = null, int? year = null, int page = 1, int pageSize = 15)
+    public async Task<object> ListAsync(string? q = null, string? status = null, string? bizType = null, int? ownerId = null, int? year = null, int page = 1, int pageSize = 15, string? professionalType = null)
     {
         var query = _db.Projects.AsQueryable();
         if (!string.IsNullOrWhiteSpace(q))
             query = query.Where(x => x.Name.Contains(q) || x.Client.Contains(q) || x.Code.Contains(q));
         if (!string.IsNullOrEmpty(status)) query = query.Where(x => x.Status == status);
         if (!string.IsNullOrEmpty(bizType)) query = query.Where(x => x.BizType == bizType);
+        if (!string.IsNullOrEmpty(professionalType)) query = query.Where(x => x.ProfessionalType == professionalType);
         if (ownerId != null) query = query.Where(x => x.OwnerMemberId == ownerId);
         if (year != null) query = query.Where(x => x.AcceptedDate.HasValue && x.AcceptedDate.Value.Year == year.Value);
 
@@ -51,7 +52,7 @@ public class ProjectService
             .Skip((page - 1) * pageSize).Take(pageSize)
             .Select(x => new
             {
-                x.Id, x.Code, x.Name, x.Client, x.BizType, x.Status, x.OwnerMemberId,
+                x.Id, x.Code, x.Name, x.Client, x.BizType, x.ProfessionalType, x.Status, x.OwnerMemberId,
                 x.AcceptedDate, x.SubmitAmount, x.ApprovedAmount, x.Fee, x.CreatedBy, x.CreatedAt,
                 Received = _db.Receipts.Where(r => r.ProjectId == x.Id && r.IsReceived).Sum(r => (decimal?)r.Amount) ?? 0,
                 OwnerName = _db.Members.Where(m => m.Id == x.OwnerMemberId).Select(m => m.Name).FirstOrDefault()
@@ -132,8 +133,8 @@ public class ProjectService
         {
             Project = new
             {
-                p.Id, p.Code, p.Name, p.Client, p.ContactName, p.ContactPhone, p.BizType, p.Scale,
-                p.Status, p.OwnerMemberId, OwnerName = ownerName, p.AcceptedDate, p.DueDate, p.ReportDate, p.ReportNo,
+                p.Id, p.Code, p.Name, p.Client, p.ContactName, p.ContactPhone, p.BizType, p.ProfessionalType, p.Scale,
+                p.Status, p.OwnerMemberId, OwnerName = ownerName, p.AcceptedDate, p.DueDate, p.ReportDate, p.ReportNo, p.ArchiveNo,
                 p.SubmitAmount, p.ApprovedAmount, p.ReviewSubmitAmount, p.Fee, p.Description, p.CreatedAt, p.UpdatedAt, p.CreatedBy
             },
             Team = teamOut,
@@ -156,9 +157,19 @@ public class ProjectService
         return maxCode != null && int.TryParse(maxCode.AsSpan(prefix.Length), out var n) ? n + 1 : 1;
     }
 
-    /// <summary>新建项目：生成 ZJ-年份-序号 编号，并默认落库负责人分工行。</summary>
-    public async Task<Project> CreateAsync(ProjectReq req, string createdBy)
+    /// <summary>报告编号重复检测：非空编号不允许与其他项目重复（手动填写/修改时校验；excludeId 为自身）。</summary>
+    private async Task<bool> ReportNoDuplicatedAsync(string? reportNo, int? excludeId = null)
     {
+        var no = reportNo?.Trim();
+        if (string.IsNullOrEmpty(no)) return false;
+        return await _db.Projects.AnyAsync(x => x.ReportNo == no && (excludeId == null || x.Id != excludeId));
+    }
+
+    /// <summary>新建项目：生成 ZJ-年份-序号 编号，并默认落库负责人分工行。报告编号重复时返回错误。</summary>
+    public async Task<(Project? Project, string? Error)> CreateAsync(ProjectReq req, string createdBy)
+    {
+        if (await ReportNoDuplicatedAsync(req.ReportNo))
+            return (null, $"报告编号「{req.ReportNo!.Trim()}」已被其他项目使用，不能重复");
         var year = (req.AcceptedDate?.Year ?? DateTime.Now.Year);
         var prefix = $"ZJ-{year}-";
         Project p = null!;
@@ -169,8 +180,10 @@ public class ProjectService
             {
                 Code = prefix + (await NextProjectSeqAsync(prefix)).ToString("D3"),
                 Name = req.Name, Client = req.Client, ContactName = req.ContactName, ContactPhone = req.ContactPhone,
-                BizType = req.BizType, Scale = req.Scale, Status = req.Status, OwnerMemberId = req.OwnerMemberId,
-                AcceptedDate = req.AcceptedDate, DueDate = req.DueDate, ReportDate = req.ReportDate, ReportNo = req.ReportNo,
+                BizType = req.BizType, ProfessionalType = req.ProfessionalType, Scale = req.Scale, Status = req.Status, OwnerMemberId = req.OwnerMemberId,
+                AcceptedDate = req.AcceptedDate, DueDate = req.DueDate, ReportDate = req.ReportDate,
+                ReportNo = string.IsNullOrWhiteSpace(req.ReportNo) ? null : req.ReportNo.Trim(),
+                ArchiveNo = string.IsNullOrWhiteSpace(req.ArchiveNo) ? null : req.ArchiveNo.Trim(),
                 SubmitAmount = req.SubmitAmount, ApprovedAmount = req.ApprovedAmount, Fee = req.Fee, Description = req.Description,
                 ReviewSubmitAmount = req.ReviewSubmitAmount,
                 CreatedBy = createdBy
@@ -192,22 +205,52 @@ public class ProjectService
             _db.ProjectMembers.Add(new ProjectMember { ProjectId = p.Id, MemberId = ownerId, Role = "项目负责人", Duty = "整体项目管理", Share = 100 });
             await _db.SaveChangesAsync();
         }
-        return p;
+        return (p, null);
     }
 
-    /// <summary>更新项目：不存在返回 null。</summary>
-    public async Task<Project?> UpdateAsync(int id, ProjectReq req)
+    /// <summary>更新项目：不存在返回 (null, null)；报告编号与其他项目重复时返回错误、不落库。</summary>
+    public async Task<(Project? Project, string? Error)> UpdateAsync(int id, ProjectReq req)
     {
         var p = await _db.Projects.FindAsync(id);
-        if (p == null) return null;
+        if (p == null) return (null, null);
+        if (await ReportNoDuplicatedAsync(req.ReportNo, id))
+            return (null, $"报告编号「{req.ReportNo!.Trim()}」已被其他项目使用，不能重复");
         p.Name = req.Name; p.Client = req.Client; p.ContactName = req.ContactName; p.ContactPhone = req.ContactPhone;
-        p.BizType = req.BizType; p.Scale = req.Scale; p.Status = req.Status; p.OwnerMemberId = req.OwnerMemberId;
-        p.AcceptedDate = req.AcceptedDate; p.DueDate = req.DueDate; p.ReportDate = req.ReportDate; p.ReportNo = req.ReportNo;
+        p.BizType = req.BizType; p.ProfessionalType = req.ProfessionalType; p.Scale = req.Scale; p.Status = req.Status; p.OwnerMemberId = req.OwnerMemberId;
+        p.AcceptedDate = req.AcceptedDate; p.DueDate = req.DueDate; p.ReportDate = req.ReportDate;
+        p.ReportNo = string.IsNullOrWhiteSpace(req.ReportNo) ? null : req.ReportNo.Trim();
+        p.ArchiveNo = string.IsNullOrWhiteSpace(req.ArchiveNo) ? null : req.ArchiveNo.Trim();
         p.SubmitAmount = req.SubmitAmount; p.ApprovedAmount = req.ApprovedAmount; p.Fee = req.Fee;
         p.ReviewSubmitAmount = req.ReviewSubmitAmount;
         p.Description = req.Description; p.UpdatedAt = DateTime.Now;
         await _db.SaveChangesAsync();
-        return p;
+        return (p, null);
+    }
+
+    /// <summary>
+    /// 获取报告编号：按 ZJ-年份-三位序号 自动取号（年份取报告日期，无报告日期取当前年；
+    /// 序号为该前缀下现有报告编号最大序号 + 1），直接落库。项目不存在返回 null。
+    /// </summary>
+    public async Task<string?> AssignReportNoAsync(int id)
+    {
+        var p = await _db.Projects.FindAsync(id);
+        if (p == null) return null;
+        var prefix = $"ZJ-{p.ReportDate?.Year ?? DateTime.Now.Year}-";
+        // 取号后复查重复（并发取号可能拿到同一序号）：撞号则顺延一位再试
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            // 含自身现有编号一起算最大值：重复取号永远拿新号，不回头复用旧号
+            var maxNo = await _db.Projects.Where(x => x.ReportNo != null && x.ReportNo.StartsWith(prefix))
+                .OrderByDescending(x => x.ReportNo).Select(x => x.ReportNo).FirstOrDefaultAsync();
+            var seq = maxNo != null && int.TryParse(maxNo.AsSpan(prefix.Length), out var n) ? n + 1 : 1;
+            var candidate = prefix + seq.ToString("D3");
+            if (await ReportNoDuplicatedAsync(candidate, id)) continue;
+            p.ReportNo = candidate;
+            p.UpdatedAt = DateTime.Now;
+            await _db.SaveChangesAsync();
+            return candidate;
+        }
+        return p.ReportNo;
     }
 
     /// <summary>删除项目（级联清理解析/团队/关联/收款/文件/版本/资料并删物理文件）：不存在返回 null。</summary>
