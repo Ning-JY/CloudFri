@@ -36,6 +36,7 @@ const templates = ref([])
 const tplId = ref(null)
 const exporting = ref(false)
 const showPreview = ref(false)
+const generated = ref(false)  // 已生成预览或导出过
 const previewSections = ref([])  // [{ label, lines: [{ text, diff }] }]
 
 const pager = usePager(15)
@@ -56,6 +57,21 @@ const currentRows = computed(() => {
 })
 const pagedRows = computed(() => pager.slice(currentRows.value))
 const checkedChildren = computed(() => childNodes.value.filter(c => checkedKeys.value.includes(c.id)))
+// 顶部步骤条：1 导入 Excel → 2 确认映射 → 3 勾选项目 → 4 生成报告
+const steps = computed(() => [
+  { label: '导入 Excel', done: workbookSheets.value.length > 0,
+    hint: workbookSheets.value.length ? `已导入 ${workbookSheets.value.length} 个工作表` : '上传多 Sheet 工作簿' },
+  { label: '确认映射', done: isMapped.value,
+    hint: isMapped.value ? '映射已确认' : '为每列选择字段后确认' },
+  { label: '勾选项目', done: checkedChildren.value.length > 0,
+    hint: checkedChildren.value.length ? `已勾选 ${checkedChildren.value.length} 个项目` : '在左侧勾选要生成报告的项目' },
+  { label: '生成报告', done: generated.value,
+    hint: generated.value ? '已生成，可导出 Word' : '预览后导出 Word' }
+])
+const currentStep = computed(() => {
+  const i = steps.value.findIndex(s => !s.done)
+  return i === -1 ? steps.value.length : i
+})
 
 function parseMoney(v) {
   const n = parseFloat(String(v ?? '').replace(/,/g, '').replace(/￥/g, ''))
@@ -105,6 +121,7 @@ async function onFileChange(e) {
     workbookSheets.value = sheets
     sheetsStore.value = []
     isMapped.value = false
+    generated.value = false
     checkedKeys.value = []
     currentChildId.value = null
     buildTree()
@@ -263,6 +280,7 @@ function previewReport() {
   if (!sections.length) { message.warning('所选节点在当前筛选条件下无数据'); return }
   previewSections.value = sections
   showPreview.value = true
+  generated.value = true
 }
 async function exportWord() {
   if (!checkedChildren.value.length) { message.warning('请勾选至少一个子节点'); return }
@@ -328,6 +346,7 @@ async function exportWord() {
     a.download = `造价审核报告_${today}.docx`
     a.click()
     URL.revokeObjectURL(a.href)
+    generated.value = true
     message.success('已生成报告')
   } catch (e) {
     message.error(errMsg(e, '生成失败'))
@@ -393,6 +412,22 @@ onMounted(async () => {
 
 <template>
   <div>
+    <!-- 步骤条 -->
+    <div class="card rg-steps" style="margin-bottom:14px">
+      <div v-for="(st, i) in steps" :key="st.label" class="rg-step"
+        :class="{ done: st.done, current: i === currentStep }">
+        <div class="rg-step-dot">
+          <svg v-if="st.done" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          <span v-else>{{ i + 1 }}</span>
+        </div>
+        <div class="rg-step-text">
+          <div class="rg-step-label">{{ st.label }}</div>
+          <div class="rg-step-hint">{{ st.hint }}</div>
+        </div>
+        <div v-if="i < steps.length - 1" class="rg-step-line" :class="{ done: st.done }"></div>
+      </div>
+    </div>
+
     <!-- 工具栏 -->
     <div class="card" style="margin-bottom:14px">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
@@ -401,7 +436,7 @@ onMounted(async () => {
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px;vertical-align:-2px"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
           导入 Excel
         </n-button>
-        <n-button @click="previewReport">
+        <n-button :disabled="!isMapped || !checkedChildren.length" @click="previewReport">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px;vertical-align:-2px"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>
           生成报告
         </n-button>
@@ -531,6 +566,20 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.rg-steps { display: flex; align-items: flex-start; padding: 16px 20px; }
+.rg-step { display: flex; align-items: flex-start; gap: 10px; flex: 1; min-width: 0; }
+.rg-step:last-child { flex: 0 1 auto; }
+.rg-step-dot { width: 28px; height: 28px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 700; background: var(--pri-soft); color: var(--faint, #8a938a); border: 2px solid var(--line); }
+.rg-step.current .rg-step-dot { border-color: var(--pri); color: var(--pri); background: #fff; }
+.rg-step.done .rg-step-dot { background: var(--pri); border-color: var(--pri); color: #fff; }
+.rg-step-label { font-weight: 700; font-size: 14px; line-height: 28px; white-space: nowrap; }
+.rg-step.current .rg-step-label { color: var(--pri); }
+.rg-step.done .rg-step-label { color: inherit; }
+.rg-step-hint { font-size: 12px; color: var(--faint, #8a938a); margin-top: -4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rg-step-line { flex: 1; height: 2px; background: var(--line); margin: 13px 14px 0; min-width: 24px; }
+.rg-step-line.done { background: var(--pri); }
+@media (max-width: 900px) { .rg-step-hint { display: none; } .rg-step-line { margin: 13px 6px 0; } }
 .rg-layout { display: grid; grid-template-columns: 264px 1fr; gap: 14px; align-items: start; }
 @media (max-width: 900px) { .rg-layout { grid-template-columns: 1fr; } }
 .mapping-scroll { overflow: auto; max-height: 420px; border: 1px solid var(--line); border-radius: 8px; }
