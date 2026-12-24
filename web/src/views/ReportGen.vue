@@ -37,6 +37,45 @@ const tplId = ref(null)
 const exporting = ref(false)
 const showPreview = ref(false)
 const generated = ref(false)  // 已生成预览或导出过
+const helpOpen = ref(false)
+const parseStats = ref({ skipped: 0, total: 0 })  // 解析时跳过的行数（项目编码为空）
+const projName = ref('')       // 报告工程名称（可手填，空则按勾选项目自动）
+const reportDate = ref('')     // 报告日期（默认北京时间今天）
+// 报告内容自定义：勾选字段同时决定预览文字与导出 Word 的列，选择存本地
+const REPORT_FIELDS = [
+  { k: 'submitQty', label: '送审工程量' }, { k: 'approveQty', label: '审定工程量' },
+  { k: 'submitPrice', label: '送审单价' }, { k: 'approvePrice', label: '审定单价' },
+  { k: 'submit', label: '送审金额' }, { k: 'approve', label: '审定金额' },
+  { k: 'diff', label: '差额' }, { k: 'reason', label: '审核原因' }
+]
+const SIMPLE_FIELDS = ['submit', 'approve', 'diff', 'reason']
+const reportFields = ref(loadReportFields())
+function loadReportFields() {
+  try {
+    const v = JSON.parse(localStorage.getItem('cloudfri_report_fields') || 'null')
+    if (Array.isArray(v) && v.length) return v.filter(k => REPORT_FIELDS.some(f => f.k === k))
+  } catch {}
+  return REPORT_FIELDS.map(f => f.k)
+}
+function setReportFields(keys) {
+  reportFields.value = keys
+  try { localStorage.setItem('cloudfri_report_fields', JSON.stringify(keys)) } catch {}
+}
+function toggleReportField(k, on) {
+  const set = new Set(reportFields.value)
+  on ? set.add(k) : set.delete(k)
+  setReportFields(REPORT_FIELDS.map(f => f.k).filter(x => set.has(x)))
+}
+const isFullPreset = computed(() => reportFields.value.length === REPORT_FIELDS.length)
+const isSimplePreset = computed(() => reportFields.value.length === SIMPLE_FIELDS.length &&
+  SIMPLE_FIELDS.every(k => reportFields.value.includes(k)))
+function beijingToday() {
+  return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)
+}
+// 审核原因人工修改存本地（按项目编码+名称），重新导入同一文件时自动套回
+function loadReasonOverrides() {
+  try { return JSON.parse(localStorage.getItem('cloudfri_report_reasons') || '{}') } catch { return {} }
+}
 const previewSections = ref([])  // [{ label, lines: [{ text, diff }] }]
 
 const pager = usePager(15)
@@ -157,7 +196,9 @@ function onChildClick(cid) {
   if (sheet) {
     previewHeaders.value = sheet.data[2] || []
     previewSamples.value = sheet.data.slice(3, 13)
-    colFields.value = previewHeaders.value.map((_, i) => DEFAULT_MAP[i] || '')
+    // 映射只在列数变化时按默认重置，切换子节点保留用户已改的映射（映射应用于全部 Sheet）
+    if (colFields.value.length !== previewHeaders.value.length)
+      colFields.value = previewHeaders.value.map((_, i) => DEFAULT_MAP[i] || '')
     mappingOpen.value = true
   }
   pager.reset()
@@ -191,12 +232,14 @@ function confirmMapping() {
     return
   }
   const store = []
+  const overrides = loadReasonOverrides()
+  let skipped = 0
   workbookSheets.value.forEach((sheet, sIdx) => {
     const parsed = []
     for (const row of sheet.data.slice(5)) {
       if (!row.length || (row.length === 1 && !row[0])) continue
       const code = row[mapping['项目编码']]
-      if (code === undefined || code === null || code === '') continue
+      if (code === undefined || code === null || code === '') { skipped++; continue }
       const name = mapping['项目名称'] !== -1 && row[mapping['项目名称']] ? String(row[mapping['项目名称']]) : ''
       const unit = mapping['计量单位'] !== -1 && row[mapping['计量单位']] ? String(row[mapping['计量单位']]) : ''
       const submitQty = mapping['送审工程量'] !== -1 ? parseMoney(row[mapping['送审工程量']]) : 0
@@ -219,6 +262,8 @@ function confirmMapping() {
         else if (volDiff !== 0) reason = '工程量调整'
         else reason = '无调整'
       }
+      const ov = overrides[String(code).trim() + '|' + name.trim()]
+      if (ov) { reason = ov; auto = false }
       parsed.push({
         code: String(code).trim(), name: name.trim(), unit,
         submit, approve, diff, submitQty, approveQty, volDiff,
@@ -228,12 +273,49 @@ function confirmMapping() {
     store[sIdx] = { sheetIdx: sIdx, sheetName: sheet.name, parsedRows: parsed }
   })
   sheetsStore.value = store
+  parseStats.value = { skipped, total: store.reduce((n, sh) => n + (sh?.parsedRows.length || 0), 0) }
   isMapped.value = true
   mappingOpen.value = false
   pager.reset()
   const totalRows = store.reduce((s, sh) => s + (sh?.parsedRows.length || 0), 0)
-  message.success(`映射完成！共加载 ${store.length} 个 Sheet，共 ${totalRows} 条明细`)
+  message.success(`映射完成！共加载 ${store.length} 个 Sheet，共 ${totalRows} 条明细` + (skipped ? `，跳过 ${skipped} 行（项目编码为空）` : ''))
 }
+
+// ── 校验汇总与导出范围 ─────────────────────────────────────
+const validation = computed(() => {
+  let submit = 0, approve = 0, diff = 0, diffBad = 0, amtBad = 0, rows = 0
+  for (const sh of sheetsStore.value) {
+    if (!sh) continue
+    for (const r of sh.parsedRows) {
+      rows++; submit += r.submit; approve += r.approve; diff += r.diff
+      if (Math.abs(r.diff - (r.approve - r.submit)) > 0.01) diffBad++
+      const amtBadRow = (r.submitQty && r.submitPrice && Math.abs(r.submitQty * r.submitPrice - r.submit) > 1) ||
+        (r.approveQty && r.approvePrice && Math.abs(r.approveQty * r.approvePrice - r.approve) > 1)
+      if (amtBadRow) amtBad++
+    }
+  }
+  return { rows, submit, approve, diff, diffBad, amtBad }
+})
+const filterDesc = computed(() => {
+  const { type, mode, min, max } = currentFilter.value
+  const parts = []
+  if (type === 'inc') parts.push('只看审增')
+  if (type === 'dec') parts.push('只看审减')
+  if (mode === 'gt') parts.push(`差额 > ${min}`)
+  if (mode === 'lt') parts.push(`差额 < ${min}`)
+  if (mode === 'between') parts.push(`差额 ${min} ~ ${max}`)
+  if (mode === 'abs') parts.push(`|差额| > ${min}`)
+  return parts.length ? parts.join('、') : '无筛选'
+})
+const exportScope = computed(() => {
+  let rows = 0, submit = 0, approve = 0, diff = 0
+  for (const child of checkedChildren.value) {
+    const sheet = sheetsStore.value[child.sheetIdx]
+    if (!sheet) continue
+    for (const r of filterRows(sheet.parsedRows)) { rows++; submit += r.submit; approve += r.approve; diff += r.diff }
+  }
+  return { projects: checkedChildren.value.length, rows, submit, approve, diff }
+})
 
 // ── 筛选 ────────────────────────────────────────────────────
 function applyFilters() {
@@ -262,12 +344,26 @@ function buildSections() {
     if (!rows.length) continue
     sections.push({
       label: child.label,
+      subtotal: {
+        submit: rows.reduce((n, r) => n + r.submit, 0),
+        approve: rows.reduce((n, r) => n + r.approve, 0),
+        diff: rows.reduce((n, r) => n + r.diff, 0)
+      },
       lines: rows.map((item, idx) => {
         const typeText = item.diff > 0 ? '审增' : (item.diff < 0 ? '审减' : '无调整')
-        return {
-          diff: item.diff,
-          text: `${idx + 1}. ${item.name}：送审工程量 ${f2(item.submitQty)}${item.unit}，审定工程量 ${f2(item.approveQty)}${item.unit}，送审单价 ${f2(item.submitPrice)} 元/${item.unit}，审定单价 ${f2(item.approvePrice)} 元/${item.unit}，送审金额 ${f2(item.submit)} 元，审定金额 ${f2(item.approve)} 元，${typeText}金额 ${f2(Math.abs(item.diff))} 元，${typeText}原因：${item.reason}`
+        const parts = []
+        for (const f of REPORT_FIELDS) {
+          if (!reportFields.value.includes(f.k)) continue
+          if (f.k === 'submitQty') parts.push(`送审工程量 ${f2(item.submitQty)}${item.unit}`)
+          else if (f.k === 'approveQty') parts.push(`审定工程量 ${f2(item.approveQty)}${item.unit}`)
+          else if (f.k === 'submitPrice') parts.push(`送审单价 ${f2(item.submitPrice)} 元/${item.unit}`)
+          else if (f.k === 'approvePrice') parts.push(`审定单价 ${f2(item.approvePrice)} 元/${item.unit}`)
+          else if (f.k === 'submit') parts.push(`送审金额 ${f2(item.submit)} 元`)
+          else if (f.k === 'approve') parts.push(`审定金额 ${f2(item.approve)} 元`)
+          else if (f.k === 'diff') parts.push(`${typeText}金额 ${f2(Math.abs(item.diff))} 元`)
+          else if (f.k === 'reason') parts.push(`${typeText}原因：${item.reason}`)
         }
+        return { diff: item.diff, text: `${idx + 1}. ${item.name}` + (parts.length ? '：' + parts.join('，') : '') }
       })
     })
   }
@@ -305,18 +401,13 @@ async function exportWord() {
   }
   if (!allRows.length) { message.warning('所选节点在当前筛选条件下无数据'); return }
   allRows.forEach((r, i) => { r['序号'] = i + 1 })
+  // 导出列随「报告内容」勾选增减，序号/项目名称/计量单位固定保留
   const excelColumns = [
     { columnName: '序号', fieldName: '序号' },
     { columnName: 'name', fieldName: '项目名称' },
     { columnName: 'unit', fieldName: '计量单位' },
-    { columnName: 'submitQty', fieldName: '送审工程量' },
-    { columnName: 'submitPrice', fieldName: '送审单价' },
-    { columnName: 'submit', fieldName: '送审金额' },
-    { columnName: 'approveQty', fieldName: '审定工程量' },
-    { columnName: 'approvePrice', fieldName: '审定单价' },
-    { columnName: 'approve', fieldName: '审定金额' },
-    { columnName: 'diff', fieldName: '差额' },
-    { columnName: 'reason', fieldName: '审核原因' }
+    ...REPORT_FIELDS.filter(f => reportFields.value.includes(f.k))
+      .map(f => ({ columnName: f.k, fieldName: f.label }))
   ]
   const excelRows = allRows.map(r => ({
     '序号': String(r['序号']), name: r.name, unit: r.unit,
@@ -324,11 +415,11 @@ async function exportWord() {
     approveQty: r.approveQty, approvePrice: r.approvePrice, approve: r.approve,
     diff: r.diff, reason: r.reason
   }))
-  const today = new Date().toISOString().slice(0, 10)
+  const today = reportDate.value || beijingToday()
   const payload = {
     templateId: tplId.value,
     supplementaryFields: {
-      '工程名称': checkedChildren.value.length === 1 ? checkedChildren.value[0].label : `共 ${checkedChildren.value.length} 个项目`,
+      '工程名称': projName.value.trim() || (checkedChildren.value.length === 1 ? checkedChildren.value[0].label : checkedChildren.value.map(c => c.label).join('、')),
       '报告日期': today,
       '送审合计': f2(submitTotal),
       '审定合计': f2(approveTotal),
@@ -343,7 +434,7 @@ async function exportWord() {
     const { data } = await api.post('/reportgen/generate', payload, { responseType: 'blob' })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(data)
-    a.download = `造价审核报告_${today}.docx`
+    a.download = `造价审核报告_${(projName.value.trim() || checkedChildren.value[0]?.label || '报告').replace(/[\\/:*?"<>|]/g, '')}_${today}.docx`
     a.click()
     URL.revokeObjectURL(a.href)
     generated.value = true
@@ -358,22 +449,29 @@ function reasonOptionsFor(row) {
   if (row.reason && !REASON_OPTIONS.includes(row.reason)) opts.unshift({ label: row.reason, value: row.reason })
   return opts
 }
-function onReasonChange(row, v) { row.reason = v || ''; row.auto = false }
+function onReasonChange(row, v) {
+  row.reason = v || ''; row.auto = false
+  const ov = loadReasonOverrides()
+  ov[row.code + '|' + row.name] = row.reason
+  try { localStorage.setItem('cloudfri_report_reasons', JSON.stringify(ov)) } catch {}
+}
 
 const detailColumns = computed(() => [
-  { title: '项目名称', key: 'name', ellipsis: { tooltip: true } },
-  { title: '送审工程量', key: 'submitQty', width: 96, align: 'right', render: r => f2(r.submitQty) },
-  { title: '送审单价(元)', key: 'submitPrice', width: 104, align: 'right', render: r => f2(r.submitPrice) },
-  { title: '审定工程量', key: 'approveQty', width: 96, align: 'right', render: r => f2(r.approveQty) },
-  { title: '审定单价(元)', key: 'approvePrice', width: 104, align: 'right', render: r => f2(r.approvePrice) },
-  { title: '送审金额(元)', key: 'submit', width: 108, align: 'right', render: r => f2(r.submit) },
-  { title: '审定金额(元)', key: 'approve', width: 108, align: 'right', render: r => f2(r.approve) },
+  { title: '项目编码', key: 'code', width: 110, ellipsis: { tooltip: true } },
+  { title: '项目名称', key: 'name', width: 160, ellipsis: { tooltip: true } },
+  { title: '单位', key: 'unit', width: 56, align: 'center' },
+  { title: '送审工程量', key: 'submitQty', width: 88, align: 'right', render: r => f2(r.submitQty) },
+  { title: '送审单价(元)', key: 'submitPrice', width: 96, align: 'right', render: r => f2(r.submitPrice) },
+  { title: '审定工程量', key: 'approveQty', width: 88, align: 'right', render: r => f2(r.approveQty) },
+  { title: '审定单价(元)', key: 'approvePrice', width: 96, align: 'right', render: r => f2(r.approvePrice) },
+  { title: '送审金额(元)', key: 'submit', width: 100, align: 'right', render: r => f2(r.submit) },
+  { title: '审定金额(元)', key: 'approve', width: 100, align: 'right', render: r => f2(r.approve) },
   {
-    title: '差额(元)', key: 'diff', width: 104, align: 'right',
+    title: '差额(元)', key: 'diff', width: 96, align: 'right',
     render: r => h('span', { style: { color: r.diff > 0 ? '#d03050' : (r.diff < 0 ? '#18a058' : 'var(--faint)'), fontWeight: 600 } }, f2(r.diff))
   },
   {
-    title: '审核原因', key: 'reason', width: 190,
+    title: '审核原因', key: 'reason', width: 170,
     render: r => h(NSelect, {
       value: r.reason, size: 'small', filterable: true, tag: true,
       options: reasonOptionsFor(r),
@@ -399,9 +497,10 @@ const fieldOptions = computed(() => [
   { label: '未识别', value: '' },
   ...FIELDS.map(f => ({ label: f, value: f }))
 ])
-const tplOptions = computed(() => templates.value.map(t => ({ label: t.name, value: t.id })))
+const tplOptions = computed(() => templates.value.map(t => ({ label: t.category ? `${t.name}（${t.category}）` : t.name, value: t.id })))
 
 onMounted(async () => {
+  reportDate.value = beijingToday()
   try {
     const { data } = await api.get('/reportgen/templates')
     templates.value = Array.isArray(data) ? data : []
@@ -443,27 +542,53 @@ onMounted(async () => {
         <span class="small mut">模板</span>
         <n-select v-model:value="tplId" :options="tplOptions" style="width:200px" :placeholder="templates.length ? '选择模板' : '（无可用模板）'" />
         <span class="small faint">导入后请在下方字段映射卡片中完成映射，再点击「确认映射」</span>
+        <div style="flex:1"></div>
+        <n-button @click="helpOpen = true">操作说明</n-button>
+      </div>
+      <div v-if="isMapped && checkedChildren.length" class="small mut" style="margin-top:10px">
+        将导出 <b>{{ exportScope.projects }}</b> 个项目、<b>{{ exportScope.rows }}</b> 条明细
+        （当前筛选：{{ filterDesc }}）；送审合计 {{ f2(exportScope.submit) }} 元，审定合计 {{ f2(exportScope.approve) }} 元，差额合计 {{ f2(exportScope.diff) }} 元
       </div>
     </div>
 
-    <!-- 操作说明 -->
-    <n-collapse style="margin-bottom:14px">
-      <n-collapse-item title="操作说明" name="help">
-        <div class="card" style="margin:0">
-          <ol class="small mut" style="margin:0;padding-left:20px;line-height:2">
-            <li>点击「导入 Excel」上传工作簿（支持多 Sheet）。</li>
-            <li>点击左侧树形结构中的子节点，右侧将自动显示该 Sheet 的字段映射预览表。</li>
-            <li>在映射预览表中为每列选择正确的字段类型（项目编码、项目名称、送审金额等），同一字段只能映射到一列，已映射列高亮显示。</li>
-            <li>点击映射卡片底部的「确认映射」，系统将解析所有 Sheet 数据并自动折叠映射卡片。</li>
-            <li>勾选左侧项目（父节点可批量全选/全不选子节点），用于后续生成报告。</li>
-            <li>使用筛选栏（审增/减、差额条件）过滤审核明细，表格支持分页。</li>
-            <li>点击「生成报告」预览选中项目的审核结果，可导出 Word 文档。</li>
-            <li>审核原因可下拉选择或手动输入，修改后实时生效。</li>
-          </ol>
-          <p class="small faint" style="margin:8px 0 0">提示：每个 Sheet 第 2 行 A 列支持「父\子」格式，将自动生成两级树结构；第 3 行为表头，数据从第 6 行开始读取。</p>
-        </div>
-      </n-collapse-item>
-    </n-collapse>
+    <!-- 报告内容自定义 -->
+    <div class="card" style="margin-bottom:14px">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <span style="font-weight:700">报告内容</span>
+        <span class="small faint">勾选的字段会出现在预览和导出的 Word 里，选择会被记住</span>
+        <div style="flex:1"></div>
+        <n-button size="small" :type="isFullPreset ? 'primary' : 'default'" :ghost="isFullPreset" @click="setReportFields(REPORT_FIELDS.map(f => f.k))">完整版</n-button>
+        <n-button size="small" :type="isSimplePreset ? 'primary' : 'default'" :ghost="isSimplePreset" @click="setReportFields([...SIMPLE_FIELDS])">简版</n-button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+        <label v-for="f in REPORT_FIELDS" :key="f.k" class="rg-chk" :class="{ off: !reportFields.includes(f.k) }">
+          <n-checkbox :checked="reportFields.includes(f.k)" @update:checked="v => toggleReportField(f.k, v)" />
+          {{ f.label }}
+        </label>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px">
+        <span class="small mut">工程名称</span>
+        <n-input v-model:value="projName" placeholder="留空按勾选项目自动填写" style="width:280px" />
+        <span class="small mut">报告日期</span>
+        <n-input v-model:value="reportDate" type="date" style="width:170px" />
+      </div>
+    </div>
+
+    <!-- 操作说明弹窗 -->
+    <n-modal v-model:show="helpOpen" preset="card" title="操作说明" style="width:min(640px,94vw);border-radius:16px">
+      <ol class="small mut" style="margin:0;padding-left:20px;line-height:2">
+        <li>点击「导入 Excel」上传工作簿（支持多 Sheet）。</li>
+        <li>点击左侧树形结构中的子节点，右侧将自动显示该 Sheet 的字段映射预览表。</li>
+        <li>在映射预览表中为每列选择正确的字段类型（项目编码、项目名称、送审金额等），同一字段只能映射到一列，已映射列高亮显示；映射应用于全部 Sheet，切换子节点不会重置。</li>
+        <li>点击映射卡片底部的「确认映射」，系统将解析所有 Sheet 数据并自动折叠映射卡片，下方会显示校验汇总。</li>
+        <li>勾选左侧项目（父节点可批量全选/全不选子节点），用于后续生成报告。</li>
+        <li>使用筛选栏（审增/减、差额条件）过滤审核明细；筛选同时影响导出的报告，工具栏下方会显示将导出的范围。</li>
+        <li>在「报告内容」里勾选报告要包含的字段（完整版/简版一键切换），预览与导出 Word 同步。</li>
+        <li>点击「生成报告」预览选中项目的审核结果，可导出 Word 文档。</li>
+        <li>审核原因可下拉选择或手动输入，修改后实时生效并记在本地，重新导入同一文件自动套回。</li>
+      </ol>
+      <p class="small faint" style="margin:8px 0 0">提示：每个 Sheet 第 2 行 A 列支持「父\子」格式，将自动生成两级树结构；第 3 行为表头，数据从第 6 行开始读取。</p>
+    </n-modal>
 
     <div class="rg-layout">
       <!-- 左：项目结构树 -->
@@ -486,8 +611,8 @@ onMounted(async () => {
             <n-select v-model:value="filterForm.type" :options="typeOptions" style="width:96px" />
             <span class="small mut">条件</span>
             <n-select v-model:value="filterForm.mode" :options="modeOptions" style="width:110px" />
-            <n-input v-model:value="filterForm.min" placeholder="数值1" type="number" style="width:100px" />
-            <n-input v-model:value="filterForm.max" placeholder="数值2" type="number" style="width:100px" />
+            <n-input v-model:value="filterForm.min" :placeholder="filterForm.mode === 'between' ? '最小值' : '数值'" type="number" style="width:100px" :disabled="filterForm.mode === 'all'" />
+            <n-input v-model:value="filterForm.max" placeholder="最大值" type="number" style="width:100px" :disabled="filterForm.mode !== 'between'" />
             <n-button type="primary" @click="applyFilters">筛选</n-button>
             <n-button @click="resetFilters">重置</n-button>
           </div>
@@ -496,6 +621,7 @@ onMounted(async () => {
         <div class="card">
           <div style="display:flex;align-items:center;cursor:pointer" @click="mappingOpen = !mappingOpen">
             <span style="font-weight:700">字段映射</span>
+            <span class="small faint" style="margin-left:8px">应用于全部 Sheet，切换子节点不重置</span>
             <span class="small faint" style="margin-left:8px">{{ mappingOpen ? '（点击收起）' : '（点击展开）' }}</span>
           </div>
           <div v-show="mappingOpen" style="margin-top:12px">
@@ -528,6 +654,20 @@ onMounted(async () => {
           </div>
         </div>
 
+        <div v-if="isMapped" class="card">
+          <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap" class="small">
+            <span style="font-weight:700;font-size:14px">校验汇总</span>
+            <span class="mut">共 {{ validation.rows }} 条</span>
+            <span class="mut">送审合计 {{ f2(validation.submit) }} 元</span>
+            <span class="mut">审定合计 {{ f2(validation.approve) }} 元</span>
+            <span class="mut">差额合计 {{ f2(validation.diff) }} 元</span>
+            <span v-if="parseStats.skipped" style="color:#d03050">跳过 {{ parseStats.skipped }} 行（项目编码为空）</span>
+            <span v-if="validation.diffBad" style="color:#d03050">{{ validation.diffBad }} 条差额 ≠ 审定 − 送审</span>
+            <span v-if="validation.amtBad" style="color:#d03050">{{ validation.amtBad }} 条工程量 × 单价 ≠ 金额</span>
+            <span v-if="!parseStats.skipped && !validation.diffBad && !validation.amtBad" style="color:var(--pri)">勾稽无异常</span>
+          </div>
+        </div>
+
         <div class="card">
           <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
             <span style="font-weight:700">审核明细</span>
@@ -535,7 +675,7 @@ onMounted(async () => {
             <div style="flex:1"></div>
             <n-tag size="small" :bordered="false">{{ currentRows.length }}</n-tag>
           </div>
-          <n-data-table :columns="detailColumns" :data="pagedRows" :row-key="r => r.code + '|' + r.name"
+          <n-data-table :columns="detailColumns" scroll-x="1180" :data="pagedRows" :row-key="r => r.code + '|' + r.name"
             table-layout="fixed" size="small" :bordered="false" />
           <div v-if="!currentRows.length" class="faint small" style="text-align:center;padding:18px 0">暂无数据</div>
           <Pager v-model:page="pager.page.value" v-model:page-size="pager.pageSize.value" :total="currentRows.length" />
@@ -548,6 +688,7 @@ onMounted(async () => {
       <div style="max-height:65vh;overflow-y:auto;padding:2px 4px">
         <div v-for="(sec, si) in previewSections" :key="si" style="margin-bottom:16px">
           <div style="font-weight:700;border-bottom:1px solid var(--line);padding-bottom:5px;margin-bottom:8px">{{ sec.label }}</div>
+          <div class="small mut" style="margin-bottom:6px">小计：送审 {{ f2(sec.subtotal.submit) }} 元，审定 {{ f2(sec.subtotal.approve) }} 元，差额 {{ f2(sec.subtotal.diff) }} 元</div>
           <ul style="margin:0;padding-left:18px;line-height:1.9">
             <li v-for="(ln, li) in sec.lines" :key="li" class="small">
               {{ ln.text }}
@@ -580,6 +721,10 @@ onMounted(async () => {
 .rg-step-line { flex: 1; height: 2px; background: var(--line); margin: 13px 14px 0; min-width: 24px; }
 .rg-step-line.done { background: var(--pri); }
 @media (max-width: 900px) { .rg-step-hint { display: none; } .rg-step-line { margin: 13px 6px 0; } }
+.rg-chk { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: #fff;
+  border-radius: 999px; padding: 5px 14px; cursor: pointer; user-select: none; font-size: 13px; }
+.rg-chk.off { color: var(--faint); background: var(--pri-soft); }
+body.dark .rg-chk { background: transparent; }
 .rg-layout { display: grid; grid-template-columns: 264px 1fr; gap: 14px; align-items: start; }
 @media (max-width: 900px) { .rg-layout { grid-template-columns: 1fr; } }
 .mapping-scroll { overflow: auto; max-height: 420px; border: 1px solid var(--line); border-radius: 8px; }
