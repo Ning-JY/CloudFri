@@ -40,21 +40,21 @@ public class FilesController : ControllerBase
     {
         if (file == null || file.Length == 0) return BadRequest(new { message = "文件为空" });
         using var stream = file.OpenReadStream();
-        var (pf, parseId, filledField, filledAmountWan, error, projectMissing) =
+        var (pf, parseId, filledField, filledAmount, error, projectMissing) =
             await _svc.UploadDeliverableAsync(projectId, category, file.FileName, stream, file.Length, CurrentUserName());
         if (projectMissing) return NotFound();
         if (error != null) return BadRequest(new { message = error });
-        return Ok(new { pf!.Id, pf.Version, ParseId = parseId, FilledField = filledField, FilledAmountWan = filledAmountWan });
+        return Ok(new { pf!.Id, pf.Version, ParseId = parseId, FilledField = filledField, FilledAmount = filledAmount });
     }
 
     /// <summary>重新解析已上传的 GCFX/SGCFX（解析器升级后刷新旧解析，或用户重传后手动刷新）。</summary>
     [HttpPost("deliverables/{fileId:int}/reparse")]
     public async Task<IActionResult> Reparse(int projectId, int fileId)
     {
-        var (parse, filledField, filledAmountWan, error, missing) = await _svc.ReparseAsync(projectId, fileId);
+        var (parse, filledField, filledAmount, error, missing) = await _svc.ReparseAsync(projectId, fileId);
         if (missing) return NotFound();
         if (error != null) return BadRequest(new { message = error });
-        return Ok(new { parse!.Id, parse.TotalAmount, FilledField = filledField, FilledAmountWan = filledAmountWan });
+        return Ok(new { parse!.Id, parse.TotalAmount, FilledField = filledField, FilledAmount = filledAmount });
     }
 
     /// <summary>解析/重新解析项目资料中的 GCFX/SGCFX（与成果文件同一解析器同一落库；资料解析不回填金额）。</summary>

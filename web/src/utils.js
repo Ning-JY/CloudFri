@@ -2,9 +2,9 @@
 import { h } from 'vue'
 import { NEllipsis } from 'naive-ui'
 
-// 金额列表头：名称 + 单位分开渲染——单位不用括号，用 .th-unit 橙色小字显示（如「造价 万元」）。
+// 金额列表头：名称 + 单位分开渲染——单位不用括号，用 .th-unit 橙色小字显示（如「造价 元」）。
 // 用了函数标题的列必须同时给 titleText 纯文本，供 TableTools 的列勾选名单与 Excel 导出表头使用。
-export function thUnit(label, unit = '万元') {
+export function thUnit(label, unit = '元') {
   return () => h('span', [label, h('span', { class: 'th-unit' }, unit)])
 }
 
@@ -39,12 +39,12 @@ export function iconBtn(kind, color, title, onClick) {
   })])
 }
 
-// 金额格式化（万元）：千分位，最多 2 位小数、去掉尾随 0
+// 金额格式化（元）：千分位，保留 2 位小数
 export function fmt(v) {
   if (v === null || v === undefined || v === '') return '—'
   const n = Number(v)
   if (Number.isNaN(n)) return '—'
-  return n.toLocaleString('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })
+  return n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
 export function fmtMoney(v) {

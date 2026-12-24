@@ -85,30 +85,30 @@ const amounts = computed(() => {
   if (!p.value) return []
   const cr = cutRate(p.value)
   if (isAudit.value) return [
-    { lb: '送审金额', vl: fmt(p.value.submitAmount) + ' 万', sb: '委托方送审', field: 'submitAmount', num: p.value.submitAmount },
-    { lb: '审定金额', vl: fmt(p.value.approvedAmount) + ' 万', sb: p.value.reportNo ? '报告 ' + p.value.reportNo : '审定结果', field: 'approvedAmount', num: p.value.approvedAmount },
-    { lb: '核减额 / 核减率', vl: (p.value.submitAmount != null && p.value.approvedAmount != null) ? fmt(p.value.submitAmount - p.value.approvedAmount) + ' 万' : '—', sb: cr != null ? '核减率 ' + cr.toFixed(2) + '%' : '—', field: null },
-    { lb: '咨询费（应收 / 已收）', vl: fmt(p.value.fee) + ' 万', sb: '已收 ' + fmt(received.value) + ' 万', field: 'fee', num: p.value.fee }
+    { lb: '送审金额', vl: fmt(p.value.submitAmount) + ' 元', sb: '委托方送审', field: 'submitAmount', num: p.value.submitAmount },
+    { lb: '审定金额', vl: fmt(p.value.approvedAmount) + ' 元', sb: p.value.reportNo ? '报告 ' + p.value.reportNo : '审定结果', field: 'approvedAmount', num: p.value.approvedAmount },
+    { lb: '核减额 / 核减率', vl: (p.value.submitAmount != null && p.value.approvedAmount != null) ? fmt(p.value.submitAmount - p.value.approvedAmount) + ' 元' : '—', sb: cr != null ? '核减率 ' + cr.toFixed(2) + '%' : '—', field: null },
+    { lb: '咨询费（应收 / 已收）', vl: fmt(p.value.fee) + ' 元', sb: '已收 ' + fmt(received.value) + ' 元', field: 'fee', num: p.value.fee }
   ]
   if (isProcess.value) return [
-    { lb: '建安造价', vl: fmt(p.value.submitAmount) + ' 万', sb: '过程控制对象', field: 'submitAmount', num: p.value.submitAmount },
-    { lb: '合同金额', vl: contractAmount.value === '按实结算' ? '按实结算' : fmt(contractAmount.value) + ' 万', sb: '关联合同合计', field: null },
-    { lb: '咨询费应收', vl: fmt(p.value.fee) + ' 万', sb: '按合同约定', field: 'fee', num: p.value.fee },
-    { lb: '已收咨询费', vl: fmt(received.value) + ' 万', sb: '累计收款', field: null }
+    { lb: '建安造价', vl: fmt(p.value.submitAmount) + ' 元', sb: '过程控制对象', field: 'submitAmount', num: p.value.submitAmount },
+    { lb: '合同金额', vl: contractAmount.value === '按实结算' ? '按实结算' : fmt(contractAmount.value) + ' 元', sb: '关联合同合计', field: null },
+    { lb: '咨询费应收', vl: fmt(p.value.fee) + ' 元', sb: '按合同约定', field: 'fee', num: p.value.fee },
+    { lb: '已收咨询费', vl: fmt(received.value) + ' 元', sb: '累计收款', field: null }
   ]
   if (isReview.value) {
     return [
-      { lb: '送审金额', vl: fmt(p.value.submitAmount) + ' 万', sb: '委托方送审', field: 'submitAmount', num: p.value.submitAmount },
-      { lb: '审定金额', vl: fmt(p.value.approvedAmount) + ' 万', sb: p.value.reportNo ? '报告 ' + p.value.reportNo : '评审结果', field: 'approvedAmount', num: p.value.approvedAmount },
-      { lb: '审减额 / 审减率', vl: (p.value.submitAmount != null && p.value.approvedAmount != null) ? fmt(p.value.submitAmount - p.value.approvedAmount) + ' 万' : '—', sb: cr != null ? '审减率 ' + cr.toFixed(2) + '%' : '—', field: null },
-      { lb: '咨询费（应收 / 已收）', vl: fmt(p.value.fee) + ' 万', sb: '已收 ' + fmt(received.value) + ' 万', field: 'fee', num: p.value.fee }
+      { lb: '送审金额', vl: fmt(p.value.submitAmount) + ' 元', sb: '委托方送审', field: 'submitAmount', num: p.value.submitAmount },
+      { lb: '审定金额', vl: fmt(p.value.approvedAmount) + ' 元', sb: p.value.reportNo ? '报告 ' + p.value.reportNo : '评审结果', field: 'approvedAmount', num: p.value.approvedAmount },
+      { lb: '审减额 / 审减率', vl: (p.value.submitAmount != null && p.value.approvedAmount != null) ? fmt(p.value.submitAmount - p.value.approvedAmount) + ' 元' : '—', sb: cr != null ? '审减率 ' + cr.toFixed(2) + '%' : '—', field: null },
+      { lb: '咨询费（应收 / 已收）', vl: fmt(p.value.fee) + ' 元', sb: '已收 ' + fmt(received.value) + ' 元', field: 'fee', num: p.value.fee }
     ]
   }
   return [
-    { lb: '预算金额', vl: fmt(p.value.submitAmount) + ' 万', sb: '编制成果', field: 'submitAmount', num: p.value.submitAmount },
-    { lb: '合同金额', vl: contractAmount.value === '按实结算' ? '按实结算' : (contractAmount.value == null ? '—' : fmt(contractAmount.value) + ' 万'), sb: '关联合同合计', field: null },
-    { lb: '咨询费应收', vl: fmt(p.value.fee) + ' 万', sb: '按合同约定', field: 'fee', num: p.value.fee },
-    { lb: '已收咨询费', vl: fmt(received.value) + ' 万', sb: '累计收款', field: null }
+    { lb: '预算金额', vl: fmt(p.value.submitAmount) + ' 元', sb: '编制成果', field: 'submitAmount', num: p.value.submitAmount },
+    { lb: '合同金额', vl: contractAmount.value === '按实结算' ? '按实结算' : (contractAmount.value == null ? '—' : fmt(contractAmount.value) + ' 元'), sb: '关联合同合计', field: null },
+    { lb: '咨询费应收', vl: fmt(p.value.fee) + ' 元', sb: '按合同约定', field: 'fee', num: p.value.fee },
+    { lb: '已收咨询费', vl: fmt(received.value) + ' 元', sb: '累计收款', field: null }
   ]
 })
 
@@ -272,7 +272,7 @@ async function uploadDeliverable(cat, file, onProgress) {
 }
 async function onDeliverableUploaded(results) {
   const data = results?.[0]
-  if (data?.filledField) message.success(`上传成功，已自动解析 GCFX，${data.filledField}已回填 ${fmt(data.filledAmountWan)} 万`)
+  if (data?.filledField) message.success(`上传成功，已自动解析 GCFX，${data.filledField}已回填 ${fmt(data.filledAmount)} 万`)
   else message.success(data?.parseId ? '上传成功，已自动解析 GCFX' : '上传成功，已存入当前版本')
   await load()
 }
@@ -316,7 +316,7 @@ async function parseFile(kind, refId) {
   try {
     const url = kind === 'file' ? `/projects/${id}/files/deliverables/${refId}/reparse` : `/projects/${id}/files/docs/${refId}/parse`
     const { data } = await api.post(url)
-    message.success(`解析完成，工程总造价 ¥${fmt(data.totalAmount)}` + (data.filledField ? `，${data.filledField}已回填 ${fmt(data.filledAmountWan)} 万` : ''))
+    message.success(`解析完成，工程总造价 ¥${fmt(data.totalAmount)}` + (data.filledField ? `，${data.filledField}已回填 ${fmt(data.filledAmount)} 万` : ''))
     await load()
     await selectParse(kind, refId)
   } catch (e) { message.error(errMsg(e, '解析失败')) }
@@ -530,7 +530,7 @@ const RECEIPT_COLUMNS = [
       r.invoiceFileName ? iconBtn('download', 'slate', '下载发票', () => downloadInvoice(r)) : null,
       h(UploadBtn, { size: 'tiny', ghost: true, silent: true, label: r.invoiceFileName ? '重传' : '上传', upload: (f, p) => uploadInvoice(r, f, p), onDone: () => load() })
     ]) },
-  { title: thUnit('金额'), titleText: '金额（万元）', key: 'amount', align: 'right', render: (r) => fmt(r.amount) },
+  { title: thUnit('金额'), titleText: '金额（元）', key: 'amount', align: 'right', render: (r) => fmt(r.amount) },
   { title: '状态', key: 'isReceived', width: 148, exportValue: (r) => r.isReceived ? '已收款 · ' + (r.receivedDate || '') : '已开票 · 待收款', render: (r) => r.isReceived
       ? h(NTag, { size: 'small', type: 'success', bordered: false }, () => '已收款 · ' + (r.receivedDate || ''))
       : h(NTag, { size: 'small', type: 'warning', bordered: false }, () => '已开票 · 待收款') },
@@ -663,13 +663,13 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
             <div class="fring-t"><b class="num" style="font-size:16px">{{ feePct }}%</b><span>已收进度</span></div>
           </div>
           <div class="fee-stats" style="gap:18px">
-            <div><span>咨询费应收</span><b class="num">{{ fmt(p.fee) }} 万</b></div>
-            <div><span>已开票</span><b class="num" style="color:#c26a12">{{ fmt(invoiced) }} 万</b></div>
-            <div><span>已收</span><b class="num" style="color:#1f7a4d">{{ fmt(received) }} 万</b></div>
-            <div><span>待收</span><b class="num neg">{{ fmt(Math.max(p.fee - received, 0)) }} 万</b></div>
+            <div><span>咨询费应收</span><b class="num">{{ fmt(p.fee) }} 元</b></div>
+            <div><span>已开票</span><b class="num" style="color:#c26a12">{{ fmt(invoiced) }} 元</b></div>
+            <div><span>已收</span><b class="num" style="color:#1f7a4d">{{ fmt(received) }} 元</b></div>
+            <div><span>待收</span><b class="num neg">{{ fmt(Math.max(p.fee - received, 0)) }} 元</b></div>
           </div>
         </div>
-        <div class="small mut" style="margin-top:10px">{{ d.contracts.length }} 份合同<span v-if="contractAmount != null"> · 合同金额 {{ contractAmount === '按实结算' ? '按实结算' : fmt(contractAmount) + ' 万' }}</span> · 最近开票 {{ lastReceipt ? lastReceipt.date + ' · ' + fmt(lastReceipt.amount) + ' 万元' + (lastReceipt.isReceived ? '（已收）' : '（待收）') : '暂无' }}</div>
+        <div class="small mut" style="margin-top:10px">{{ d.contracts.length }} 份合同<span v-if="contractAmount != null"> · 合同金额 {{ contractAmount === '按实结算' ? '按实结算' : fmt(contractAmount) + ' 元' }}</span> · 最近开票 {{ lastReceipt ? lastReceipt.date + ' · ' + fmt(lastReceipt.amount) + ' 元' + (lastReceipt.isReceived ? '（已收）' : '（待收）') : '暂无' }}</div>
         <div style="margin-top:6px">
           <div v-if="!d.contracts.length" class="faint small" style="padding:6px 0 12px">暂未关联合同，点右上角「关联合同」添加（合同金额在合同管理中维护）。</div>
           <div v-for="c in d.contracts" :key="c.id" style="padding:9px 0;border-top:1px solid var(--line-soft)">
@@ -680,7 +680,7 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
                 <n-tag size="tiny" :bordered="false" style="margin-left:4px">{{ c.type }}</n-tag>
                 <div class="psub">{{ c.no }} · {{ c.partyA || '—' }}</div>
               </div>
-              <div class="num" style="font-weight:650">{{ c.amount == null ? '按实结算' : fmt(c.amount) + ' 万' }}</div>
+              <div class="num" style="font-weight:650">{{ c.amount == null ? '按实结算' : fmt(c.amount) + ' 元' }}</div>
               <n-button size="tiny" quaternary @click="unlink(c.id)">取消关联</n-button>
             </div>
             <div v-if="c.files && c.files.length" style="margin-top:5px">
@@ -833,11 +833,11 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
           <n-form-item-gi label="承接日期"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="ef.acceptedDate" value-format="yyyy-MM-dd" type="date" style="width:100%" /></n-form-item-gi>
           <n-form-item-gi label="要求完成"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="ef.dueDate" value-format="yyyy-MM-dd" type="date" clearable style="width:100%" /></n-form-item-gi>
           <n-form-item-gi label="出报告日期"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="ef.reportDate" value-format="yyyy-MM-dd" type="date" clearable style="width:100%" /></n-form-item-gi>
-          <n-form-item-gi label="咨询费应收（万元）"><n-input-number v-model:value="ef.fee" :min="0" style="width:100%" /></n-form-item-gi>
-          <n-form-item-gi v-if="ef.bizType === '结算审核' || ef.bizType === '预算评审'" label="送审金额（万元）"><n-input-number v-model:value="ef.submitAmount" :min="0" style="width:100%" /></n-form-item-gi>
-          <n-form-item-gi v-if="ef.bizType === '结算审核' || ef.bizType === '预算评审'" label="审定金额（万元）"><n-input-number v-model:value="ef.approvedAmount" :min="0" style="width:100%" /></n-form-item-gi>
-          <n-form-item-gi v-if="ef.bizType === '预算编制'" label="预算金额（万元）"><n-input-number v-model:value="ef.submitAmount" :min="0" style="width:100%" /></n-form-item-gi>
-          <n-form-item-gi v-if="ef.bizType === '跟踪审计' || ef.bizType === '全过程咨询'" label="建安造价（万元）"><n-input-number v-model:value="ef.submitAmount" :min="0" style="width:100%" /></n-form-item-gi>
+          <n-form-item-gi label="咨询费应收（元）"><n-input-number v-model:value="ef.fee" :min="0" style="width:100%"  :precision="2"/></n-form-item-gi>
+          <n-form-item-gi v-if="ef.bizType === '结算审核' || ef.bizType === '预算评审'" label="送审金额（元）"><n-input-number v-model:value="ef.submitAmount" :min="0" style="width:100%"  :precision="2"/></n-form-item-gi>
+          <n-form-item-gi v-if="ef.bizType === '结算审核' || ef.bizType === '预算评审'" label="审定金额（元）"><n-input-number v-model:value="ef.approvedAmount" :min="0" style="width:100%"  :precision="2"/></n-form-item-gi>
+          <n-form-item-gi v-if="ef.bizType === '预算编制'" label="预算金额（元）"><n-input-number v-model:value="ef.submitAmount" :min="0" style="width:100%"  :precision="2"/></n-form-item-gi>
+          <n-form-item-gi v-if="ef.bizType === '跟踪审计' || ef.bizType === '全过程咨询'" label="建安造价（元）"><n-input-number v-model:value="ef.submitAmount" :min="0" style="width:100%"  :precision="2"/></n-form-item-gi>
         </n-grid>
         <n-form-item label="项目概况"><n-input v-model:value="ef.description" type="textarea" /></n-form-item>
       </n-form>
@@ -928,7 +928,7 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
       <n-form label-placement="top">
         <n-form-item label="开票日期"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="rf.date" value-format="yyyy-MM-dd" type="date" style="width:100%" /></n-form-item>
         <n-form-item label="发票号"><n-input v-model:value="rf.invoiceNo" placeholder="发票号码（可后补）" /></n-form-item>
-        <n-form-item label="金额（万元）"><n-input-number v-model:value="rf.amount" :min="0" style="width:100%" /></n-form-item>
+        <n-form-item label="金额（元）"><n-input-number v-model:value="rf.amount" :min="0" style="width:100%"  :precision="2"/></n-form-item>
         <n-form-item label="所属合同（可选）">
           <n-select v-model:value="rf.contractId" clearable :options="d.contracts.map(c => ({ label: c.no + ' · ' + c.name, value: c.id }))" placeholder="未指定合同" />
         </n-form-item>
@@ -952,7 +952,7 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
 
     <!-- 确认收款 -->
     <n-modal v-model:show="showConfirm" preset="card" title="确认收款" style="width:400px;border-radius:16px">
-      <p class="small mut" style="margin:0 0 12px">确认这笔 {{ cfRow ? fmt(cfRow.amount) : '' }} 万元已经到账？</p>
+      <p class="small mut" style="margin:0 0 12px">确认这笔 {{ cfRow ? fmt(cfRow.amount) : '' }} 元已经到账？</p>
       <n-form label-placement="top">
         <n-form-item label="到账日期"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="cfDate" value-format="yyyy-MM-dd" type="date" style="width:100%" /></n-form-item>
       </n-form>

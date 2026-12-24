@@ -68,9 +68,9 @@ const ALL_COLUMNS = [
   { title: '项目名称', key: 'name', render: (r) => h('div', [h('div', { class: 'pname' }, [nameCell(r.name)]), h('div', { class: 'psub' }, r.client)]) },
   { title: '业务类型', key: 'bizType', width: 108, render: (r) => h(NTag, { size: 'small', bordered: false }, () => r.bizType) },
   { title: '专业类型', key: 'professionalType', width: 96, render: (r) => r.professionalType ? h(NTag, { size: 'small', bordered: false, type: 'info' }, () => r.professionalType) : h('span', { class: 'faint' }, '—') },
-  { title: thUnit('造价'), titleText: '造价（万元）', key: 'price', width: 150, align: 'right', exportValue: (r) => priceOf(r).v, render: (r) => { const pr = priceOf(r); return h('div', [h('div', { class: 'num', style: 'font-weight:650' }, fmt(pr.v)), h('div', { class: 'psub' }, pr.lb)]) } },
-  { title: thUnit('咨询费'), titleText: '咨询费（万元）', key: 'fee', width: 105, align: 'right', render: (r) => h('span', { class: 'num' }, fmt(r.fee)) },
-  { title: thUnit('已收'), titleText: '已收（万元）', key: 'received', width: 95, align: 'right', render: (r) => h('span', { class: 'num' }, fmt(r.received)) },
+  { title: thUnit('造价'), titleText: '造价（元）', key: 'price', width: 175, align: 'right', exportValue: (r) => priceOf(r).v, render: (r) => { const pr = priceOf(r); return h('div', [h('div', { class: 'num', style: 'font-weight:650' }, fmt(pr.v)), h('div', { class: 'psub' }, pr.lb)]) } },
+  { title: thUnit('咨询费'), titleText: '咨询费（元）', key: 'fee', width: 135, align: 'right', render: (r) => h('span', { class: 'num' }, fmt(r.fee)) },
+  { title: thUnit('已收'), titleText: '已收（元）', key: 'received', width: 125, align: 'right', render: (r) => h('span', { class: 'num' }, fmt(r.received)) },
   { title: '负责人', key: 'ownerName', width: 86, render: (r) => r.ownerName || '—' },
   { title: '状态', key: 'status', width: 96, render: (r) => h(NTag, { size: 'small', type: statusType(r.status), bordered: false }, () => r.status) },
   { title: '承接日期', key: 'acceptedDate', width: 108, render: (r) => h('span', { class: 'num mut' }, r.acceptedDate || '—') },
@@ -128,9 +128,9 @@ onMounted(async () => {
 
     <div class="card sumstrip" style="padding:0">
       <div class="cell"><div class="lb">项目数（当前筛选）</div><div class="vl num">{{ sums.n }} <small>个</small></div></div>
-      <div class="cell"><div class="lb">金额合计（控制价 / 结算价）</div><div class="vl num">{{ fmt(sums.price) }} <small>万元</small></div></div>
-      <div class="cell"><div class="lb">咨询费应收</div><div class="vl num">{{ fmt(sums.fee) }} <small>万元</small></div></div>
-      <div class="cell"><div class="lb">已收咨询费</div><div class="vl num">{{ fmt(sums.received) }} <small>万元</small></div></div>
+      <div class="cell"><div class="lb">金额合计（控制价 / 结算价）</div><div class="vl num">{{ fmt(sums.price) }} <small>元</small></div></div>
+      <div class="cell"><div class="lb">咨询费应收</div><div class="vl num">{{ fmt(sums.fee) }} <small>元</small></div></div>
+      <div class="cell"><div class="lb">已收咨询费</div><div class="vl num">{{ fmt(sums.received) }} <small>元</small></div></div>
     </div>
 
     <div class="card" style="padding:6px 10px;position:relative">

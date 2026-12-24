@@ -54,7 +54,7 @@ public class MemberCert
 /// <summary>
 /// 项目台账。金额单位：万元。
 /// SubmitAmount 按业务类型语义：送审金额 / 控制价 / 预算价 / 建安造价；ApprovedAmount 为审定金额（审核类）。
-/// Fee 为咨询费应收（万元），已收由 Receipts 汇总。
+/// Fee 为咨询费应收（元），已收由 Receipts 汇总。
 /// </summary>
 public class Project
 {

@@ -93,10 +93,10 @@ const pagedRows = computed(() => rows.value)
 watch([pager.page, pager.pageSize], () => load(false))
 
 const ALL_COLUMNS = [
-  { title: '合同编号', key: 'no', width: 130, render: (r) => h('span', { class: 'num faint' }, r.no) },
+  { title: '合同编号', key: 'no', width: 160, render: (r) => h('span', { class: 'num faint' }, r.no) },
   { title: '合同名称', key: 'name', render: (r) => h('div', [h('div', { class: 'pname' }, [nameCell(r.name)]), h('div', { class: 'psub' }, r.partyA || '')]) },
   { title: '类型', key: 'type', width: 100, render: (r) => h(NTag, { size: 'small', bordered: false, type: r.type === '框架合同' ? 'info' : r.type === '补充协议' ? 'warning' : 'default' }, () => r.type) },
-  { title: thUnit('合同金额'), titleText: '合同金额（万元）', key: 'amount', width: 130, align: 'right', exportValue: (r) => r.amount == null ? '按实结算' : r.amount, render: (r) => h('span', { class: 'num', style: 'font-weight:650' }, r.amount == null ? '按实结算' : fmt(r.amount)) },
+  { title: thUnit('合同金额'), titleText: '合同金额（元）', key: 'amount', width: 160, align: 'right', exportValue: (r) => r.amount == null ? '按实结算' : r.amount, render: (r) => h('span', { class: 'num', style: 'font-weight:650' }, r.amount == null ? '按实结算' : fmt(r.amount)) },
   { title: '签订日期', key: 'signDate', width: 110, render: (r) => r.signDate || '—' },
   { title: '关联项目', key: 'projects', exportValue: (r) => (r.projects || []).join('、'), render: (r) => r.projectCount ? nameCell(r.projects.join('、')) : h('span', { class: 'faint small' }, '未关联') },
   { title: '合同文件', key: 'files', width: 110, exportValue: (r) => r.fileCount || 0, render: (r) => h('div', { style: 'display:flex;align-items:center;gap:7px' }, [iconBtn('clip', 'violet', '合同文件', () => openFiles(r)), h('span', { class: 'small mut' }, r.fileCount ? `${r.fileCount} 个` : '无')]) },
@@ -140,7 +140,7 @@ const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.include
           <n-grid :cols="2" :x-gap="12">
             <n-form-item-gi label="甲方（委托方）"><n-input v-model:value="cf.partyA" /></n-form-item-gi>
             <n-form-item-gi label="签订日期"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="cf.signDate" value-format="yyyy-MM-dd" type="date" clearable style="width:100%" /></n-form-item-gi>
-            <n-form-item-gi label="合同金额（万元）"><n-input-number v-model:value="cf.amount" :min="0" clearable style="width:100%" placeholder="框架合同可留空" /></n-form-item-gi>
+            <n-form-item-gi label="合同金额（元）"><n-input-number v-model:value="cf.amount" :min="0" clearable style="width:100%" placeholder="框架合同可留空"  :precision="2"/></n-form-item-gi>
             <n-form-item-gi label="金额备注"><n-input v-model:value="cf.amountNote" placeholder="如：按实结算" /></n-form-item-gi>
             <n-form-item-gi label="状态"><n-select v-model:value="cf.status" :options="['履行中','已完成','已终止'].map(t=>({label:t,value:t}))" /></n-form-item-gi>
           </n-grid>
