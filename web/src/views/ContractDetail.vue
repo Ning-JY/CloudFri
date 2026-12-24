@@ -136,10 +136,10 @@ const PROJECT_COLUMNS = [
   { title: '项目名称', key: 'name', render: (r) => h('div', [h('div', { class: 'pname' }, [nameCell(r.name)]), h('div', { class: 'psub' }, r.client)]) },
   { title: '主合同', key: 'primary', width: 76, exportValue: (r) => r.isPrimary ? '主合同' : '', render: (r) => r.isPrimary ? h('span', { class: 'role-tag' }, '主合同') : '' },
   { title: '状态', key: 'status', width: 92 },
-  { title: thUnit('咨询费应收'), titleText: '咨询费应收（万元）', key: 'fee', width: 130, align: 'right', render: (r) => fmt(r.fee) },
-  { title: thUnit('该项目已收'), titleText: '该项目已收（万元）', key: 'receivedTotal', width: 130, align: 'right', render: (r) => fmt(r.receivedTotal) },
-  { title: thUnit('其中本合同已收'), titleText: '其中本合同已收（万元）', key: 'contractReceived', width: 140, align: 'right', render: (r) => fmt(r.contractReceived) },
-  { title: thUnit('其中本合同已开票'), titleText: '其中本合同已开票（万元）', key: 'contractInvoiced', width: 150, align: 'right', render: (r) => fmt(r.contractInvoiced) },
+  { title: thUnit('咨询费应收'), titleText: '咨询费应收（元）', key: 'fee', width: 155, align: 'right', render: (r) => fmt(r.fee) },
+  { title: thUnit('该项目已收'), titleText: '该项目已收（元）', key: 'receivedTotal', width: 155, align: 'right', render: (r) => fmt(r.receivedTotal) },
+  { title: thUnit('其中本合同已收'), titleText: '其中本合同已收（元）', key: 'contractReceived', width: 170, align: 'right', render: (r) => fmt(r.contractReceived) },
+  { title: thUnit('其中本合同已开票'), titleText: '其中本合同已开票（元）', key: 'contractInvoiced', width: 180, align: 'right', render: (r) => fmt(r.contractInvoiced) },
   { title: '操作', key: 'act', width: 96, exportValue: () => '', render: (r) => h('div', { style: 'display:flex' }, [
     iconBtn('eye', 'blue', '项目详情', () => router.push('/projects/' + r.id)),
     iconBtn('unlink', 'red', '取消关联', () => unlink(r.id))
@@ -152,7 +152,7 @@ const RECEIPT_COLUMNS = [
   { title: '发票号', key: 'invoiceNo', width: 120, ellipsis: { tooltip: true }, render: (r) => r.invoiceNo || h('span', { class: 'faint' }, '—') },
   { title: '发票文件', key: 'invoiceFile', width: 72, exportValue: (r) => r.invoiceFileName || '', render: (r) => r.invoiceFileName ? iconBtn('clip', 'violet', '预览发票：' + r.invoiceFileName, () => previewRef.value?.open(`/projects/${r.projectId}/receipts/${r.id}/invoice/download`, r.invoiceFileName)) : h('span', { class: 'faint' }, '—') },
   { title: '所属项目', key: 'projectName', exportValue: (r) => r.projectCode + ' ' + r.projectName, render: (r) => h('div', { style: 'display:flex;gap:4px;min-width:0;align-items:baseline' }, [h('span', { class: 'num faint', style: 'flex:none' }, r.projectCode), h('div', { style: 'flex:1;min-width:0' }, [nameCell(r.projectName)])]) },
-  { title: thUnit('金额'), titleText: '金额（万元）', key: 'amount', align: 'right', render: (r) => fmt(r.amount) },
+  { title: thUnit('金额'), titleText: '金额（元）', key: 'amount', align: 'right', render: (r) => fmt(r.amount) },
   { title: '状态', key: 'isReceived', width: 148, exportValue: (r) => r.isReceived ? '已收款 · ' + (r.receivedDate || '') : '已开票 · 待收款', render: (r) => r.isReceived
       ? h(NTag, { size: 'small', type: 'success', bordered: false }, () => '已收款 · ' + (r.receivedDate || ''))
       : h(NTag, { size: 'small', type: 'warning', bordered: false }, () => '已开票 · 待收款') },
@@ -182,9 +182,9 @@ const receiptColumns = computed(() => RECEIPT_COLUMNS.filter(c => receiptVisible
       </div>
       <div class="d-amounts" style="grid-template-columns:repeat(3,1fr)">
         <div class="a t0"><span class="a-ic t0"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span>
-          <div style="flex:1;min-width:0"><div class="lb">合同金额</div><div class="vl num">{{ c.amount == null ? '按实结算' : fmt(c.amount) + ' 万' }}</div><div class="sb">{{ c.amountNote || '合同约定' }}</div></div></div>
+          <div style="flex:1;min-width:0"><div class="lb">合同金额</div><div class="vl num">{{ c.amount == null ? '按实结算' : fmt(c.amount) + ' 元' }}</div><div class="sb">{{ c.amountNote || '合同约定' }}</div></div></div>
         <div class="a t1"><span class="a-ic t1"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4z"/></svg></span>
-          <div style="flex:1;min-width:0"><div class="lb">本合同名下已收</div><div class="vl num">{{ fmt(d.receivedTotal) }} 万</div><div class="sb">已开票 {{ fmt(d.invoicedTotal) }} 万 · 待收 {{ fmt(Math.max((d.invoicedTotal || 0) - (d.receivedTotal || 0), 0)) }} 万</div></div></div>
+          <div style="flex:1;min-width:0"><div class="lb">本合同名下已收</div><div class="vl num">{{ fmt(d.receivedTotal) }} 元</div><div class="sb">已开票 {{ fmt(d.invoicedTotal) }} 万 · 待收 {{ fmt(Math.max((d.invoicedTotal || 0) - (d.receivedTotal || 0), 0)) }} 元</div></div></div>
         <div class="a t3"><span class="a-ic t3"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
           <div style="flex:1;min-width:0"><div class="lb">关联项目</div><div class="vl num">{{ d.projects.length }} <small style="font-size:13px">个</small></div><div class="sb">一本合同可关联多个项目</div></div></div>
       </div>
@@ -212,7 +212,7 @@ const receiptColumns = computed(() => RECEIPT_COLUMNS.filter(c => receiptVisible
           <TableTools v-model="receiptVisibleKeys" :cols="RECEIPT_COLUMNS" :rows="d.receipts" filename="本合同开票与收款" storage-key="cd-receipts" />
           <n-button size="small" type="primary" ghost @click="openReceipt">+ 新增开票</n-button>
         </div>
-        <div class="small mut" style="margin-bottom:6px">已开票 <b class="num">{{ fmt(d.invoicedTotal) }}</b> 万元 · 已收 <b class="num">{{ fmt(d.receivedTotal) }}</b> 万元 · {{ d.receipts.length }} 笔（仅统计登记时指定了本合同的记录）</div>
+        <div class="small mut" style="margin-bottom:6px">已开票 <b class="num">{{ fmt(d.invoicedTotal) }}</b> 元 · 已收 <b class="num">{{ fmt(d.receivedTotal) }}</b> 元 · {{ d.receipts.length }} 笔（仅统计登记时指定了本合同的记录）</div>
         <n-data-table table-layout="fixed" v-if="d.receipts.length" size="small" :bordered="false" :columns="receiptColumns" :data="pagedReceipts" :scroll-x="760" :pagination="false" />
         <Pager v-if="d.receipts.length" v-model:page="pagerRec.page.value" v-model:page-size="pagerRec.pageSize.value" :total="d.receipts.length" />
         <div v-else class="faint small" style="padding:8px 0">暂无挂在本合同名下的开票。在项目详情或收费台账登记开票时选择「所属合同」即可归到这里。</div>
@@ -241,7 +241,7 @@ const receiptColumns = computed(() => RECEIPT_COLUMNS.filter(c => receiptVisible
           <n-grid :cols="2" :x-gap="12">
             <n-form-item-gi label="甲方（委托方）"><n-input v-model:value="cf.partyA" /></n-form-item-gi>
             <n-form-item-gi label="签订日期"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="cf.signDate" value-format="yyyy-MM-dd" type="date" clearable style="width:100%" /></n-form-item-gi>
-            <n-form-item-gi label="合同金额（万元）"><n-input-number v-model:value="cf.amount" :min="0" clearable style="width:100%" placeholder="框架合同可留空" /></n-form-item-gi>
+            <n-form-item-gi label="合同金额（元）"><n-input-number v-model:value="cf.amount" :min="0" clearable style="width:100%" placeholder="框架合同可留空"  :precision="2"/></n-form-item-gi>
             <n-form-item-gi label="金额备注"><n-input v-model:value="cf.amountNote" placeholder="如：按实结算" /></n-form-item-gi>
             <n-form-item-gi label="状态"><n-select v-model:value="cf.status" :options="['履行中','已完成','已终止'].map(t=>({label:t,value:t}))" /></n-form-item-gi>
           </n-grid>
@@ -277,7 +277,7 @@ const receiptColumns = computed(() => RECEIPT_COLUMNS.filter(c => receiptVisible
         </n-form-item>
         <n-form-item label="开票日期"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="rf.date" value-format="yyyy-MM-dd" type="date" style="width:100%" /></n-form-item>
         <n-form-item label="发票号"><n-input v-model:value="rf.invoiceNo" placeholder="发票号码（可后补）" /></n-form-item>
-        <n-form-item label="金额（万元）"><n-input-number v-model:value="rf.amount" :min="0" style="width:100%" /></n-form-item>
+        <n-form-item label="金额（元）"><n-input-number v-model:value="rf.amount" :min="0" style="width:100%"  :precision="2"/></n-form-item>
         <n-grid :cols="2" :x-gap="12">
           <n-form-item-gi label="方式"><n-select v-model:value="rf.method" :options="['银行转账', '现金', '承兑汇票', '其他'].map(t => ({ label: t, value: t }))" /></n-form-item-gi>
           <n-form-item-gi label="经办人"><n-input v-model:value="rf.handler" /></n-form-item-gi>
@@ -293,7 +293,7 @@ const receiptColumns = computed(() => RECEIPT_COLUMNS.filter(c => receiptVisible
     </n-modal>
 
     <n-modal v-model:show="showConfirm" preset="card" title="确认收款" style="width:400px;border-radius:16px">
-      <p class="small mut" style="margin:0 0 12px">确认这笔 {{ cfRow ? fmt(cfRow.amount) : '' }} 万元已经到账？</p>
+      <p class="small mut" style="margin:0 0 12px">确认这笔 {{ cfRow ? fmt(cfRow.amount) : '' }} 元已经到账？</p>
       <n-form label-placement="top">
         <n-form-item label="到账日期"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="cfDate" value-format="yyyy-MM-dd" type="date" style="width:100%" /></n-form-item>
       </n-form>

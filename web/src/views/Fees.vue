@@ -85,7 +85,7 @@ const REC_COLUMNS = [
   { title: '发票文件', key: 'invoiceFile', width: 72, exportValue: (r) => r.invoiceFileName || '', render: (r) => r.invoiceFileName ? iconBtn('clip', 'violet', '预览发票：' + r.invoiceFileName, () => previewRef.value?.open(`/projects/${r.projectId}/receipts/${r.id}/invoice/download`, r.invoiceFileName)) : h('span', { class: 'faint' }, '—') },
   { title: '项目', key: 'projectName', exportValue: (r) => r.projectCode + ' ' + r.projectName, render: (r) => h('div', { style: 'display:flex;gap:4px;min-width:0;align-items:baseline' }, [h('span', { class: 'num faint', style: 'flex:none' }, r.projectCode), h('div', { style: 'flex:1;min-width:0' }, [nameCell(r.projectName)])]) },
   { title: '所属合同', key: 'contractNo', width: 130, render: (r) => r.contractNo ? h('span', { title: r.contractName || '' }, r.contractNo) : h('span', { class: 'faint' }, '未指定') },
-  { title: thUnit('金额'), titleText: '金额（万元）', key: 'amount', align: 'right', render: (r) => fmt(r.amount) },
+  { title: thUnit('金额'), titleText: '金额（元）', key: 'amount', align: 'right', render: (r) => fmt(r.amount) },
   { title: '状态', key: 'isReceived', width: 148, exportValue: recStatusText, render: (r) => r.isReceived
       ? h(NTag, { size: 'small', type: 'success', bordered: false }, () => recStatusText(r))
       : h(NTag, { size: 'small', type: 'warning', bordered: false }, () => recStatusText(r)) },
@@ -133,10 +133,10 @@ const ALL_COLUMNS = [
   { title: '编号', key: 'code', width: 118, render: (r) => h('span', { class: 'num faint' }, r.code) },
   { title: '项目名称', key: 'name', render: (r) => h('div', [h('div', { class: 'pname' }, [nameCell(r.name)]), h('div', { class: 'psub' }, r.client)]) },
   { title: '状态', key: 'status', width: 96, render: (r) => h(NTag, { size: 'small', type: statusType(r.status), bordered: false }, () => r.status) },
-  { title: thUnit('应收'), titleText: '应收（万元）', key: 'fee', width: 105, align: 'right', render: (r) => h('span', { class: 'num' }, fmt(r.fee)) },
-  { title: thUnit('已开票'), titleText: '已开票（万元）', key: 'invoiced', width: 110, align: 'right', render: (r) => h('span', { class: 'num' }, fmt(r.invoiced)) },
-  { title: thUnit('已收'), titleText: '已收（万元）', key: 'received', width: 105, align: 'right', render: (r) => h('span', { class: 'num' }, fmt(r.received)) },
-  { title: thUnit('待收'), titleText: '待收（万元）', key: 'left', width: 105, align: 'right', exportValue: (r) => Math.max(r.fee - r.received, 0), render: (r) => h('span', { class: 'num' + (r.fee - r.received > 0 ? ' neg' : '') }, fmt(Math.max(r.fee - r.received, 0))) },
+  { title: thUnit('应收'), titleText: '应收（元）', key: 'fee', width: 135, align: 'right', render: (r) => h('span', { class: 'num' }, fmt(r.fee)) },
+  { title: thUnit('已开票'), titleText: '已开票（元）', key: 'invoiced', width: 135, align: 'right', render: (r) => h('span', { class: 'num' }, fmt(r.invoiced)) },
+  { title: thUnit('已收'), titleText: '已收（元）', key: 'received', width: 135, align: 'right', render: (r) => h('span', { class: 'num' }, fmt(r.received)) },
+  { title: thUnit('待收'), titleText: '待收（元）', key: 'left', width: 135, align: 'right', exportValue: (r) => Math.max(r.fee - r.received, 0), render: (r) => h('span', { class: 'num' + (r.fee - r.received > 0 ? ' neg' : '') }, fmt(Math.max(r.fee - r.received, 0))) },
   { title: '收款进度', key: 'pct', width: 150, exportValue: (r) => (r.fee > 0 ? Math.min(100, Math.round(r.received / r.fee * 100)) : 0) + '%', render: (r) => {
       const pct = r.fee > 0 ? Math.min(100, Math.round(r.received / r.fee * 100)) : 0
       return h('div', { style: 'display:flex;align-items:center;gap:8px' }, [
@@ -146,7 +146,7 @@ const ALL_COLUMNS = [
         h('span', { class: 'small num' }, pct + '%')
       ])
     } },
-  { title: '最近开票', key: 'lastReceiptDate', width: 110, render: (r) => r.lastReceiptDate || '—' },
+  { title: '最近开票', key: 'lastReceiptDate', width: 135, render: (r) => r.lastReceiptDate || '—' },
   { title: '开票笔数', key: 'receiptCount', width: 76, align: 'right' }
 ]
 const visibleKeys = ref(ALL_COLUMNS.map(c => c.key))
@@ -157,10 +157,10 @@ const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.include
   <div>
     <div class="card sumstrip" style="padding:0">
       <div class="cell"><div class="lb">项目数</div><div class="vl num">{{ totals.projectCount }} <small>个</small></div></div>
-      <div class="cell"><div class="lb">咨询费应收合计</div><div class="vl num">{{ fmt(totals.feeTotal) }} <small>万元</small></div></div>
-      <div class="cell"><div class="lb">已开票合计</div><div class="vl num">{{ fmt(invoicedTotal) }} <small>万元</small></div></div>
-      <div class="cell"><div class="lb">已收合计</div><div class="vl num">{{ fmt(totals.receivedTotal) }} <small>万元</small></div></div>
-      <div class="cell"><div class="lb">待收合计</div><div class="vl num neg">{{ fmt(Math.max(totals.feeTotal - totals.receivedTotal, 0)) }} <small>万元</small></div></div>
+      <div class="cell"><div class="lb">咨询费应收合计</div><div class="vl num">{{ fmt(totals.feeTotal) }} <small>元</small></div></div>
+      <div class="cell"><div class="lb">已开票合计</div><div class="vl num">{{ fmt(invoicedTotal) }} <small>元</small></div></div>
+      <div class="cell"><div class="lb">已收合计</div><div class="vl num">{{ fmt(totals.receivedTotal) }} <small>元</small></div></div>
+      <div class="cell"><div class="lb">待收合计</div><div class="vl num neg">{{ fmt(Math.max(totals.feeTotal - totals.receivedTotal, 0)) }} <small>元</small></div></div>
     </div>
     <div class="card" style="padding:14px 18px">
       <div style="display:flex;gap:10px;align-items:center">
@@ -188,7 +188,7 @@ const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.include
         <n-input v-model:value="fQ" placeholder="搜索项目 / 合同" style="width:180px" clearable @update:value="loadReceipts" />
         <TableTools v-model="recVisibleKeys" :cols="REC_COLUMNS" :rows="recRows" :fetch-all="fetchAllRec" filename="开票与收款明细" storage-key="fees-rec" />
       </div>
-      <div class="small mut" style="margin-top:8px">当前筛选：{{ recCount }} 笔 · 开票合计 <b class="num">{{ fmt(recTotal) }}</b> 万元 · 其中已收 <b class="num">{{ fmt(recReceived) }}</b> 万元</div>
+      <div class="small mut" style="margin-top:8px">当前筛选：{{ recCount }} 笔 · 开票合计 <b class="num">{{ fmt(recTotal) }}</b> 元 · 其中已收 <b class="num">{{ fmt(recReceived) }}</b> 元</div>
     </div>
     <div class="card" style="padding:6px 10px">
       <n-data-table :columns="recColumns" :data="pagedRecRows" :bordered="false" :scroll-x="1020" :pagination="false" />
@@ -206,7 +206,7 @@ const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.include
         </n-form-item>
         <n-form-item label="开票日期"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="rf.date" value-format="yyyy-MM-dd" type="date" style="width:100%" /></n-form-item>
         <n-form-item label="发票号"><n-input v-model:value="rf.invoiceNo" placeholder="发票号码（可后补）" /></n-form-item>
-        <n-form-item label="金额（万元）"><n-input-number v-model:value="rf.amount" :min="0" style="width:100%" /></n-form-item>
+        <n-form-item label="金额（元）"><n-input-number v-model:value="rf.amount" :min="0" style="width:100%"  :precision="2"/></n-form-item>
         <n-grid :cols="2" :x-gap="12">
           <n-form-item-gi label="方式"><n-select v-model:value="rf.method" :options="['银行转账', '现金', '承兑汇票', '其他'].map(t => ({ label: t, value: t }))" /></n-form-item-gi>
           <n-form-item-gi label="经办人"><n-input v-model:value="rf.handler" /></n-form-item-gi>

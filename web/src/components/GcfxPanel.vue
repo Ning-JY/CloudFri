@@ -94,7 +94,7 @@ const TABS = [
     </div>
 
     <div class="gx-amounts">
-      <div class="a"><div class="lb">工程总造价</div><div class="vl num">¥{{ fmtMoney(parse.totalAmount) }}</div><div class="sb">约 {{ fmt((parse.totalAmount || 0) / 10000) }} 万元 · 与文件大写金额核对一致</div></div>
+      <div class="a"><div class="lb">工程总造价</div><div class="vl num">¥{{ fmtMoney(parse.totalAmount) }}</div><div class="sb">与文件大写金额核对一致</div></div>
       <div class="a"><div class="lb">单位工程</div><div class="vl num">{{ units.length }} <small>个</small></div><div class="sb">{{ hasFee ? '总价合计 ¥' + fmtMoney(feeSum.total) : '自工程树提取' }}</div></div>
       <div class="a"><div class="lb">分部分项工程费</div><div class="vl num">{{ hasFee ? '¥' + fmtMoney(feeSum.boq) : '—' }}</div><div class="sb">{{ itemsHaveAmount ? '清单合价合计 ¥' + fmtMoney(itemsAmountSum) + ' · ' + diffText(itemsAmountSum, hasFee ? feeSum.boq : null) : '点「重新解析」获取金额' }}</div></div>
       <div class="a"><div class="lb">增值税</div><div class="vl num">{{ hasFee ? '¥' + fmtMoney(feeSum.vat) : '—' }}</div><div class="sb">{{ hasFee ? '税前合计 ¥' + fmtMoney(feeSum.taxBase) : '点「重新解析」获取金额' }}</div></div>
@@ -206,8 +206,8 @@ const TABS = [
       <div class="kv-row"><span class="k">单位工程</span><span>{{ units.length }} 个：{{ units.map(u => u.name).join('、') }}</span></div>
       <div v-if="hasFee" class="kv-row"><span class="k">费用构成</span><span class="num">分部分项 {{ money(feeSum.boq) }} · 措施 {{ money(feeSum.measures) }} · 税前 {{ money(feeSum.taxBase) }} · 增值税 {{ money(feeSum.vat) }}</span></div>
       <div class="kv-row"><span class="k">源文件</span><span class="fname" :title="fileName">{{ fileName || '—' }}</span></div>
-      <div class="kv-row"><span class="k">台账送审金额</span><span class="num">{{ project?.submitAmount != null ? fmt(project.submitAmount) + ' 万元' : '—' }}</span></div>
-      <div class="kv-row"><span class="k">台账审定金额</span><span class="num">{{ project?.approvedAmount != null ? fmt(project.approvedAmount) + ' 万元' : '—' }}</span></div>
+      <div class="kv-row"><span class="k">台账送审金额</span><span class="num">{{ project?.submitAmount != null ? fmt(project.submitAmount) + ' 元' : '—' }}</span></div>
+      <div class="kv-row"><span class="k">台账审定金额</span><span class="num">{{ project?.approvedAmount != null ? fmt(project.approvedAmount) + ' 元' : '—' }}</span></div>
       <div class="kv-row"><span class="k">解析时间</span><span class="num">{{ String(parse.parsedAt).slice(0, 16).replace('T', ' ') }}</span></div>
       <div class="kv-row"><span class="k">解析说明</span><span class="mut">{{ parse.note }}</span></div>
       <div class="kv-row"><span class="k">回填规则</span><span class="mut">GCFX 文件本身只有一个总造价，没有送审/审定两个金额；上传时按业务类型自动回填台账对应栏位（审核类 → 审定金额，其余 → 送审/预算/控制价栏），仅回填空栏，不覆盖手填值。</span></div>

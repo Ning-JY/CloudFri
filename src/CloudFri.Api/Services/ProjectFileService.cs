@@ -101,7 +101,7 @@ public class ProjectFileService
     }
 
     /// <summary>上传成果文件（软件版/文档版/报告）：同分类版本号自动 +1，GCFX 自动触发解析与（软件版）金额回填。</summary>
-    public async Task<(ProjectFile? File, int? ParseId, string? FilledField, decimal? FilledAmountWan, string? Error, bool ProjectMissing)>
+    public async Task<(ProjectFile? File, int? ParseId, string? FilledField, decimal? FilledAmount, string? Error, bool ProjectMissing)>
         UploadDeliverableAsync(int projectId, string category, string fileName, Stream content, long size, string userName)
     {
         if (!await _db.Projects.AnyAsync(x => x.Id == projectId)) return (null, null, null, null, null, true);
@@ -130,31 +130,31 @@ public class ProjectFileService
         }
 
         string? filledField = null;
-        decimal? filledAmountWan = null;
+        decimal? filledAmount = null;
         if (parse?.TotalAmount is > 0 && category == "Software")
-            (filledField, filledAmountWan) = await ApplyAmountFillAsync(projectId, parse.TotalAmount.Value);
-        return (pf, parse?.Id, filledField, filledAmountWan, null, false);
+            (filledField, filledAmount) = await ApplyAmountFillAsync(projectId, parse.TotalAmount.Value);
+        return (pf, parse?.Id, filledField, filledAmount, null, false);
     }
 
     /// <summary>
     /// 金额回填：GCFX 文件内只有一个文件总造价（无送审/审定区分字段），按业务类型回填到对应栏位，
     /// 仅在栏位为空时回填，绝不覆盖用户手填值。审核类成果文件即审定成果 → 审定金额；其余 → 送审栏（预算/控制价/建安）。
     /// </summary>
-    private async Task<(string? Field, decimal? Wan)> ApplyAmountFillAsync(int projectId, decimal totalYuan)
+    private async Task<(string? Field, decimal? Amount)> ApplyAmountFillAsync(int projectId, decimal totalYuan)
     {
         try
         {
             var proj = await _db.Projects.FindAsync(projectId);
             if (proj == null) return (null, null);
-            var wan = Math.Round(totalYuan / 10000m, 2);
+            var amount = Math.Round(totalYuan, 2); // 金额口径为元，直接回填
             string? field = null;
             if (proj.BizType is "结算审核" or "预算评审")
             {
-                if (proj.ApprovedAmount == null) { proj.ApprovedAmount = wan; field = "审定金额"; }
+                if (proj.ApprovedAmount == null) { proj.ApprovedAmount = amount; field = "审定金额"; }
             }
             else if (proj.SubmitAmount == null)
             {
-                proj.SubmitAmount = wan;
+                proj.SubmitAmount = amount;
                 field = proj.BizType switch
                 {
                     "预算编制" => "预算金额",
@@ -165,13 +165,13 @@ public class ProjectFileService
             if (field == null) return (null, null);
             proj.UpdatedAt = DateTime.Now;
             await _db.SaveChangesAsync();
-            return (field, wan);
+            return (field, amount);
         }
         catch { return (null, null); /* 回填失败不阻塞主流程 */ }
     }
 
     /// <summary>重新解析已上传的成果 GCFX/SGCFX：文件缺失返回 Missing；非 GCFX 或解析失败返回错误信息。</summary>
-    public async Task<(GcfxParse? Parse, string? FilledField, decimal? FilledAmountWan, string? Error, bool Missing)>
+    public async Task<(GcfxParse? Parse, string? FilledField, decimal? FilledAmount, string? Error, bool Missing)>
         ReparseAsync(int projectId, int fileId)
     {
         var f = await _db.ProjectFiles.FirstOrDefaultAsync(x => x.Id == fileId && x.ProjectId == projectId);
@@ -183,10 +183,10 @@ public class ProjectFileService
         catch { return (null, null, null, "解析失败：文件无法读取", false); }
         var parse = await UpsertParseAsync(f.Id, null, r);
         string? filledField = null;
-        decimal? filledAmountWan = null;
+        decimal? filledAmount = null;
         if (r.TotalAmount is > 0 && f.Category == "Software")
-            (filledField, filledAmountWan) = await ApplyAmountFillAsync(projectId, r.TotalAmount.Value);
-        return (parse, filledField, filledAmountWan, null, false);
+            (filledField, filledAmount) = await ApplyAmountFillAsync(projectId, r.TotalAmount.Value);
+        return (parse, filledField, filledAmount, null, false);
     }
 
     /// <summary>解析/重新解析项目资料中的 GCFX/SGCFX（与成果文件同一解析器同一落库；资料解析不回填金额）。</summary>

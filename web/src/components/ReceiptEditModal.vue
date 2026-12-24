@@ -109,7 +109,7 @@ async function save() {
         </div>
         <UploadBtn v-else label="上传发票文件（PDF / 图片）" silent :upload="uploadInvoice" @done="onInvoiceDone" />
       </n-form-item>
-      <n-form-item label="金额（万元）"><n-input-number v-model:value="f.amount" :min="0" style="width:100%" /></n-form-item>
+      <n-form-item label="金额（元）"><n-input-number v-model:value="f.amount" :min="0" style="width:100%"  :precision="2"/></n-form-item>
       <n-form-item label="所属合同（可选）">
         <n-select v-model:value="f.contractId" clearable :options="contracts.map(c => ({ label: c.no + ' · ' + c.name, value: c.id }))" placeholder="未指定合同" />
       </n-form-item>
