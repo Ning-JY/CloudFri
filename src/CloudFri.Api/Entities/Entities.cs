@@ -171,7 +171,9 @@ public class ReceiptAllocation
     public int Id { get; set; }
     public int ReceiptId { get; set; }
     public int ProjectId { get; set; }
-    public decimal Amount { get; set; }
+    /// <summary>分摊金额（元）；为空表示关联了该项目但未填分摊（整票只挂合同口径），
+    /// 项目详情仍展示这张票，分摊金额显示未填，汇总不计。</summary>
+    public decimal? Amount { get; set; }
 }
 
 /// <summary>

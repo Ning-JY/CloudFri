@@ -11,7 +11,7 @@ public class ReceiptService
     private readonly FileStorage _storage;
     public ReceiptService(AppDbContext db, FileStorage storage) { _db = db; _storage = storage; }
 
-    public record AllocReq(int ProjectId, decimal Amount);
+    public record AllocReq(int ProjectId, decimal? Amount);
     public record ReceiptReq(DateOnly Date, decimal Amount, string? Method, string? Handler, string? Note, int? ContractId = null, string? InvoiceNo = null, List<AllocReq>? Allocations = null, string? Issuer = null);
     public record ReceiptEditReq(DateOnly Date, decimal Amount, string? Method, string? Handler, string? Note, int? ContractId = null, string? InvoiceNo = null, bool IsReceived = false, DateOnly? ReceivedDate = null, List<AllocReq>? Allocations = null, string? Issuer = null);
 
@@ -25,8 +25,11 @@ public class ReceiptService
             return (allocs, null);  // 都不填：整票只挂合同、不分到项目
         if (allocs.Any(a => a.Amount <= 0)) return (allocs, "分摊金额必须大于 0");
         if (allocs.Select(a => a.ProjectId).Distinct().Count() != allocs.Count) return (allocs, "分摊项目不能重复");
-        if (Math.Abs(allocs.Sum(a => a.Amount) - total) > 0.01m)
-            return (allocs, $"分摊合计 {allocs.Sum(a => a.Amount):0.00} 元与整票金额 {total:0.00} 元不一致");
+        // 要么都不填（关联项目但未分摊），要么都填且合计等于整票金额
+        var filled = allocs.Count(a => a.Amount != null);
+        if (filled > 0 && filled < allocs.Count) return (allocs, "分摊要么都不填，要么每个项目都填");
+        if (filled == allocs.Count && Math.Abs(allocs.Sum(a => a.Amount!.Value) - total) > 0.01m)
+            return (allocs, $"分摊合计 {allocs.Sum(a => a.Amount!.Value):0.00} 元与整票金额 {total:0.00} 元不一致");
         foreach (var a in allocs)
         {
             if (!await _db.Projects.AnyAsync(x => x.Id == a.ProjectId)) return (allocs, "分摊项目不存在");
