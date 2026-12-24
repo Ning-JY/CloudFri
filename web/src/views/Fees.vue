@@ -103,7 +103,7 @@ watch([pagerInv.page, pagerInv.pageSize], () => loadInvoices(false))
 const ALL_COLUMNS = [
   { title: '编号', key: 'code', width: 118, render: (r) => h('span', { class: 'num faint' }, r.code) },
   { title: '项目名称', key: 'name', render: (r) => h('div', [h('div', { class: 'pname' }, [nameCell(r.name)]), h('div', { class: 'psub' }, r.client)]) },
-  { title: '所属合同', key: 'contractNo', width: 150, ellipsis: { tooltip: true }, render: (r) => r.contractNo ? h('span', { title: r.contractName || '' }, r.contractNo) : h('span', { class: 'faint' }, '未关联') },
+  { title: '所属合同', key: 'contractNo', width: 200, ellipsis: { tooltip: true }, render: (r) => r.contractName ? h('span', { title: r.contractNo || '' }, r.contractName) : h('span', { class: 'faint' }, '未关联') },
   { title: '状态', key: 'status', width: 96, render: (r) => h(NTag, { size: 'small', type: statusType(r.status), bordered: false }, () => r.status) },
   { title: thUnit('应收'), titleText: '应收（元）', key: 'fee', width: 135, align: 'right', render: (r) => h('span', { class: 'num' }, fmt(r.fee)) },
   { title: thUnit('已开票'), titleText: '已开票（元）', key: 'invoiced', width: 135, align: 'right', render: (r) => h('span', { class: 'num' }, fmt(r.invoiced)) },
@@ -154,7 +154,7 @@ const CONTRACT_COLUMNS = [
   { title: thUnit('已收'), titleText: '已收（元）', key: 'received', width: 145, align: 'right', render: (r) => h('span', { class: 'num' }, fmt(r.received)) },
   { title: thUnit('待收'), titleText: '待收（元）', key: 'left', width: 145, align: 'right', render: (r) => h('span', { class: 'num' + (r.fee - r.received > 0 ? ' neg' : '') }, fmt(Math.max(r.fee - r.received, 0))) }
 ]
-const visibleKeys = ref(ALL_COLUMNS.map(c => c.key))
+const visibleKeys = ref(ALL_COLUMNS.map(c => c.key).filter(k => !['code', 'status', 'contractNo'].includes(k)))
 const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.includes(c.key)))
 </script>
 
@@ -177,7 +177,7 @@ const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.include
         </n-radio-group>
         <span class="small faint">{{ dimension === 'invoice' ? '每行一张票，可编辑、上传发票、确认收款' : dimension === 'contract' ? '整行任意位置点击展开/收起项目分摊' : '按项目展示' }}</span>
         <div style="flex:1"></div>
-        <TableTools v-if="dimension === 'project'" v-model="visibleKeys" :cols="ALL_COLUMNS" :rows="rows" :fetch-all="fetchAllMain" filename="项目收费明细" storage-key="fees-main" />
+        <TableTools v-if="dimension === 'project'" v-model="visibleKeys" :cols="ALL_COLUMNS" :rows="rows" :fetch-all="fetchAllMain" filename="项目收费明细" storage-key="fees-main2" />
         <n-button type="primary" @click="openAdd">+ 新增开票</n-button>
       </div>
     </div>

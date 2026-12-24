@@ -58,6 +58,7 @@ public class ProjectService
                 x.Id, x.Code, x.Name, x.Client, x.BizType, x.ProfessionalType, x.Status, x.OwnerMemberId,
                 x.AcceptedDate, x.SubmitAmount, x.ApprovedAmount, x.Fee, x.CreatedBy, x.CreatedAt,
                 Received = (from a in _db.ReceiptAllocations join r in _db.Receipts on a.ReceiptId equals r.Id where a.ProjectId == x.Id && r.IsReceived select (decimal?)a.Amount).Sum() ?? 0,
+                Invoiced = (from a in _db.ReceiptAllocations where a.ProjectId == x.Id select (decimal?)a.Amount).Sum() ?? 0,
                 OwnerName = _db.Members.Where(m => m.Id == x.OwnerMemberId).Select(m => m.Name).FirstOrDefault()
             }).ToListAsync();
         return new { rows, total, sums };
