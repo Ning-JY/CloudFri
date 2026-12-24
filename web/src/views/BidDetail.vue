@@ -19,7 +19,7 @@ const bid = ref(null)
 const members = ref([])
 const previewRef = ref(null)
 const STATUSES = ['报名中', '编制中', '已递交', '已开标', '已中标', '未中标', '流标废标']
-const CATEGORIES = ['招标文件', '商务部分', '技术部分']
+const CATEGORIES = ['招标文件', '商务部分', '技术部分', '中标通知书']
 
 async function load() {
   const { data } = await api.get('/bids/' + id)
