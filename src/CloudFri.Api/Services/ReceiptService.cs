@@ -11,8 +11,36 @@ public class ReceiptService
     private readonly FileStorage _storage;
     public ReceiptService(AppDbContext db, FileStorage storage) { _db = db; _storage = storage; }
 
-    public record ReceiptReq(DateOnly Date, decimal Amount, string? Method, string? Handler, string? Note, int? ContractId = null, string? InvoiceNo = null);
-    public record ReceiptEditReq(DateOnly Date, decimal Amount, string? Method, string? Handler, string? Note, int? ContractId = null, string? InvoiceNo = null, bool IsReceived = false, DateOnly? ReceivedDate = null);
+    public record AllocReq(int ProjectId, decimal Amount);
+    public record ReceiptReq(DateOnly Date, decimal Amount, string? Method, string? Handler, string? Note, int? ContractId = null, string? InvoiceNo = null, List<AllocReq>? Allocations = null);
+    public record ReceiptEditReq(DateOnly Date, decimal Amount, string? Method, string? Handler, string? Note, int? ContractId = null, string? InvoiceNo = null, bool IsReceived = false, DateOnly? ReceivedDate = null, List<AllocReq>? Allocations = null);
+
+    /// <summary>校验分摊：不传则默认整票归主项目；传了须每项金额&gt;0、项目不重复、合计等于整票金额，
+    /// 且指定合同时每个分摊项目都须已关联该合同。返回 (分摊列表, 错误)。</summary>
+    private async Task<(List<AllocReq> Allocs, string? Error)> ValidateAllocationsAsync(int mainProjectId, decimal total, int? contractId, List<AllocReq>? allocs)
+    {
+        if (allocs == null || allocs.Count == 0)
+            return (new List<AllocReq> { new(mainProjectId, total) }, null);
+        if (allocs.Any(a => a.Amount <= 0)) return (allocs, "分摊金额必须大于 0");
+        if (allocs.Select(a => a.ProjectId).Distinct().Count() != allocs.Count) return (allocs, "分摊项目不能重复");
+        if (Math.Abs(allocs.Sum(a => a.Amount) - total) > 0.01m)
+            return (allocs, $"分摊合计 {allocs.Sum(a => a.Amount):0.00} 元与整票金额 {total:0.00} 元不一致");
+        foreach (var a in allocs)
+        {
+            if (!await _db.Projects.AnyAsync(x => x.Id == a.ProjectId)) return (allocs, "分摊项目不存在");
+            var err = await ValidateContractAsync(a.ProjectId, contractId);
+            if (err != null) return (allocs, err);
+        }
+        return (allocs, null);
+    }
+
+    private async Task ReplaceAllocationsAsync(int receiptId, List<AllocReq> allocs)
+    {
+        _db.ReceiptAllocations.RemoveRange(_db.ReceiptAllocations.Where(x => x.ReceiptId == receiptId));
+        foreach (var a in allocs)
+            _db.ReceiptAllocations.Add(new ReceiptAllocation { ReceiptId = receiptId, ProjectId = a.ProjectId, Amount = a.Amount });
+        await _db.SaveChangesAsync();
+    }
     public record ConfirmReq(DateOnly? ReceivedDate);
 
     /// <summary>校验所属合同：合同必须存在，且必须已关联到该项目（修复：原先只验存在，收款可挂到别的项目的合同）。</summary>
@@ -32,19 +60,24 @@ public class ReceiptService
         if (!await _db.Projects.AnyAsync(x => x.Id == projectId)) return (null, null, true);
         var error = await ValidateContractAsync(projectId, req.ContractId);
         if (error != null) return (null, error, false);
-        var r = new Receipt { ProjectId = projectId, ContractId = req.ContractId, Date = req.Date, Amount = req.Amount, Method = req.Method, Handler = req.Handler, Note = req.Note, InvoiceNo = req.InvoiceNo, IsReceived = false };
+        var (allocs, allocErr) = await ValidateAllocationsAsync(projectId, req.Amount, req.ContractId, req.Allocations);
+        if (allocErr != null) return (null, allocErr, false);
+        var r = new Receipt { ProjectId = allocs[0].ProjectId, ContractId = req.ContractId, Date = req.Date, Amount = req.Amount, Method = req.Method, Handler = req.Handler, Note = req.Note, InvoiceNo = req.InvoiceNo, IsReceived = false };
         _db.Receipts.Add(r);
         await _db.SaveChangesAsync();
+        await ReplaceAllocationsAsync(r.Id, allocs);
         return (r, null, false);
     }
 
     /// <summary>编辑开票记录：记录不存在返回 (null, null)；合同校验失败返回错误信息。</summary>
     public async Task<(Receipt? Rec, string? Error)> UpdateAsync(int projectId, int id, ReceiptEditReq req)
     {
-        var r = await _db.Receipts.FirstOrDefaultAsync(x => x.Id == id && x.ProjectId == projectId);
+        var r = await _db.Receipts.FirstOrDefaultAsync(x => x.Id == id);
         if (r == null) return (null, null);
         var error = await ValidateContractAsync(projectId, req.ContractId);
         if (error != null) return (null, error);
+        var (allocs, allocErr) = await ValidateAllocationsAsync(projectId, req.Amount, req.ContractId, req.Allocations);
+        if (allocErr != null) return (null, allocErr);
         r.Date = req.Date;
         r.Amount = req.Amount;
         r.Method = req.Method;
@@ -56,14 +89,16 @@ public class ReceiptService
         r.ReceivedDate = req.IsReceived
             ? (req.ReceivedDate ?? r.ReceivedDate ?? DateOnly.FromDateTime(DateTime.Now))
             : null;
+        r.ProjectId = allocs[0].ProjectId;
         await _db.SaveChangesAsync();
+        await ReplaceAllocationsAsync(r.Id, allocs);
         return (r, null);
     }
 
     /// <summary>确认收款：不存在返回 null。</summary>
     public async Task<Receipt?> ConfirmAsync(int projectId, int id, ConfirmReq req)
     {
-        var r = await _db.Receipts.FirstOrDefaultAsync(x => x.Id == id && x.ProjectId == projectId);
+        var r = await _db.Receipts.FirstOrDefaultAsync(x => x.Id == id);
         if (r == null) return null;
         r.IsReceived = true;
         r.ReceivedDate = req.ReceivedDate ?? DateOnly.FromDateTime(DateTime.Now);
@@ -74,9 +109,10 @@ public class ReceiptService
     /// <summary>删除开票记录（连带发票物理文件）：不存在返回 null。</summary>
     public async Task<Receipt?> DeleteAsync(int projectId, int id)
     {
-        var r = await _db.Receipts.FirstOrDefaultAsync(x => x.Id == id && x.ProjectId == projectId);
+        var r = await _db.Receipts.FirstOrDefaultAsync(x => x.Id == id);
         if (r == null) return null;
         var invoicePath = r.InvoiceStoredPath;
+        _db.ReceiptAllocations.RemoveRange(_db.ReceiptAllocations.Where(x => x.ReceiptId == id));
         _db.Receipts.Remove(r);
         await _db.SaveChangesAsync();
         if (invoicePath != null) FileStorage.TryDeletePhysical(invoicePath);
@@ -88,7 +124,7 @@ public class ReceiptService
     /// <summary>上传/替换发票文件：记录不存在返回 null。</summary>
     public async Task<Receipt?> SaveInvoiceAsync(int projectId, int id, string fileName, Stream content, long size)
     {
-        var r = await _db.Receipts.FirstOrDefaultAsync(x => x.Id == id && x.ProjectId == projectId);
+        var r = await _db.Receipts.FirstOrDefaultAsync(x => x.Id == id);
         if (r == null) return null;
         var oldPath = r.InvoiceStoredPath;
         var stored = await _storage.SaveAsync(content, fileName, "projects", projectId.ToString(), "invoices");
@@ -103,14 +139,14 @@ public class ReceiptService
     /// <summary>取记录的发票信息（供下载）：无记录或未上传发票返回 null。</summary>
     public async Task<Receipt?> GetInvoiceAsync(int projectId, int id)
     {
-        var r = await _db.Receipts.FirstOrDefaultAsync(x => x.Id == id && x.ProjectId == projectId);
+        var r = await _db.Receipts.FirstOrDefaultAsync(x => x.Id == id);
         return r?.InvoiceStoredPath != null ? r : null;
     }
 
     /// <summary>删除发票文件（记录保留、清空发票字段）：不存在返回 null。</summary>
     public async Task<Receipt?> DeleteInvoiceAsync(int projectId, int id)
     {
-        var r = await _db.Receipts.FirstOrDefaultAsync(x => x.Id == id && x.ProjectId == projectId);
+        var r = await _db.Receipts.FirstOrDefaultAsync(x => x.Id == id);
         if (r == null) return null;
         var oldPath = r.InvoiceStoredPath;
         r.InvoiceFileName = null;

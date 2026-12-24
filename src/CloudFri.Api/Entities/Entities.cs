@@ -139,7 +139,7 @@ public class ProjectContract
     public bool IsPrimary { get; set; }
 }
 
-/// <summary>收款记录。Amount 单位：万元。ContractId 为收款所属合同（可空，未指定合同时为空），支持按项目/按合同两个维度查看。</summary>
+/// <summary>开票/收款记录。Amount 单位：元，为整张票金额。ContractId 为所属合同（可空）；ProjectId 为主项目（兼容旧口径），各项目分摊见 ReceiptAllocation。</summary>
 public class Receipt
 {
     public int Id { get; set; }
@@ -160,6 +160,16 @@ public class Receipt
     public bool IsReceived { get; set; }
     public DateOnly? ReceivedDate { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>开票分摊：一张票可关联多个项目，每项目手动填分摊金额，分摊合计须等于整票金额。
+/// 项目维度已开票/已收按分摊归集；发票文件挂在 Receipt 上，各项目预览同一张票。</summary>
+public class ReceiptAllocation
+{
+    public int Id { get; set; }
+    public int ReceiptId { get; set; }
+    public int ProjectId { get; set; }
+    public decimal Amount { get; set; }
 }
 
 /// <summary>

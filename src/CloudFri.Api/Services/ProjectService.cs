@@ -42,7 +42,7 @@ public class ProjectService
         var priceOf = (string t, decimal? submit, decimal? approved) =>
             t is "结算审核" or "预算评审" ? (approved ?? submit) : submit;
         var ids = amounts.Select(a => a.Id).ToList();
-        var receivedSum = await _db.Receipts.Where(r => ids.Contains(r.ProjectId) && r.IsReceived).SumAsync(r => (decimal?)r.Amount) ?? 0;
+        var receivedSum = await (from a in _db.ReceiptAllocations join r in _db.Receipts on a.ReceiptId equals r.Id where ids.Contains(a.ProjectId) && r.IsReceived select (decimal?)a.Amount).SumAsync() ?? 0;
         var sums = new
         {
             Count = total,
@@ -57,7 +57,7 @@ public class ProjectService
             {
                 x.Id, x.Code, x.Name, x.Client, x.BizType, x.ProfessionalType, x.Status, x.OwnerMemberId,
                 x.AcceptedDate, x.SubmitAmount, x.ApprovedAmount, x.Fee, x.CreatedBy, x.CreatedAt,
-                Received = _db.Receipts.Where(r => r.ProjectId == x.Id && r.IsReceived).Sum(r => (decimal?)r.Amount) ?? 0,
+                Received = (from a in _db.ReceiptAllocations join r in _db.Receipts on a.ReceiptId equals r.Id where a.ProjectId == x.Id && r.IsReceived select (decimal?)a.Amount).Sum() ?? 0,
                 OwnerName = _db.Members.Where(m => m.Id == x.OwnerMemberId).Select(m => m.Name).FirstOrDefault()
             }).ToListAsync();
         return new { rows, total, sums };
@@ -113,13 +113,17 @@ public class ProjectService
                                }).ToListAsync();
 
         var receipts = await (from r in _db.Receipts
-                              where r.ProjectId == id
+                              where _db.ReceiptAllocations.Any(a => a.ReceiptId == r.Id && a.ProjectId == id)
                               orderby r.Date
                               join c in _db.Contracts on r.ContractId equals c.Id into gj
                               from c in gj.DefaultIfEmpty()
                               select new
                               {
                                   r.Id, r.Date, r.Amount, r.Method, r.Handler, r.Note, r.ContractId, r.InvoiceNo, r.InvoiceFileName, r.IsReceived, r.ReceivedDate,
+                                  AllocAmount = _db.ReceiptAllocations.Where(a => a.ReceiptId == r.Id && a.ProjectId == id).Sum(a => (decimal?)a.Amount) ?? r.Amount,
+                                  Allocations = (from a in _db.ReceiptAllocations join pp in _db.Projects on a.ProjectId equals pp.Id
+                                                 where a.ReceiptId == r.Id
+                                                 select new { a.ProjectId, ProjectCode = pp.Code, ProjectName = pp.Name, a.Amount }).ToList(),
                                   ContractNo = c != null ? c.No : null,
                                   ContractName = c != null ? c.Name : null
                               }).ToListAsync();
@@ -159,8 +163,8 @@ public class ProjectService
             Seals = seals,
             Contracts = contracts,
             Receipts = receipts,
-            ReceivedTotal = receipts.Where(r => r.IsReceived).Sum(r => r.Amount),
-            InvoicedTotal = receipts.Sum(r => r.Amount),
+            ReceivedTotal = receipts.Where(r => r.IsReceived).Sum(r => r.AllocAmount),
+            InvoicedTotal = receipts.Sum(r => r.AllocAmount),
             Files = files,
             DeliverableSets = sets,
             Docs = docs,
@@ -289,6 +293,7 @@ public class ProjectService
         _db.ProjectMembers.RemoveRange(_db.ProjectMembers.Where(x => x.ProjectId == id));
         _db.ProjectSeals.RemoveRange(_db.ProjectSeals.Where(x => x.ProjectId == id));
         _db.ProjectContracts.RemoveRange(_db.ProjectContracts.Where(x => x.ProjectId == id));
+        _db.ReceiptAllocations.RemoveRange(_db.ReceiptAllocations.Where(x => x.ProjectId == id));
         _db.Receipts.RemoveRange(_db.Receipts.Where(x => x.ProjectId == id));
         _db.ProjectFiles.RemoveRange(files);
         _db.DeliverableSets.RemoveRange(_db.DeliverableSets.Where(x => x.ProjectId == id));

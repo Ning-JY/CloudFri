@@ -115,6 +115,10 @@ public class FeesController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> Overview(int page = 1, int pageSize = 15) => Ok(await _svc.OverviewAsync(page, pageSize));
 
+    /// <summary>收费台账按合同维度：每合同一行 + 关联项目分摊明细。</summary>
+    [HttpGet("by-contract")]
+    public async Task<IActionResult> ByContract() => Ok(await _svc.ByContractAsync());
+
     /// <summary>收款明细多维查看：可按项目、按合同筛选，或按项目名/合同号搜索。</summary>
     [HttpGet("receipts")]
     public async Task<IActionResult> Receipts(int? projectId = null, int? contractId = null, string? q = null, int page = 1, int pageSize = 15)
