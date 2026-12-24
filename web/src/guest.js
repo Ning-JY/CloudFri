@@ -80,6 +80,7 @@ function projectListRow(p) {
     ownerMemberId: p.ownerMemberId, acceptedDate: p.acceptedDate, submitAmount: p.submitAmount,
     approvedAmount: p.approvedAmount, fee: p.fee, createdBy: p.createdBy, createdAt: p.createdAt,
     received: sum(recs.filter(r => r.isReceived), r => r.amount),
+    invoiced: sum(recs, r => r.amount),
     ownerName: p.ownerMemberId ? (memberOf(p.ownerMemberId)?.name ?? null) : null
   }
 }

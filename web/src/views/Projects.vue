@@ -70,14 +70,18 @@ const ALL_COLUMNS = [
   { title: '专业类型', key: 'professionalType', width: 96, render: (r) => r.professionalType ? h(NTag, { size: 'small', bordered: false, type: 'info' }, () => r.professionalType) : h('span', { class: 'faint' }, '—') },
   { title: thUnit('造价'), titleText: '造价（元）', key: 'price', width: 175, align: 'right', exportValue: (r) => priceOf(r).v, render: (r) => { const pr = priceOf(r); return h('div', [h('div', { class: 'num', style: 'font-weight:650' }, fmt(pr.v)), h('div', { class: 'psub' }, pr.lb)]) } },
   { title: thUnit('咨询费'), titleText: '咨询费（元）', key: 'fee', width: 135, align: 'right', render: (r) => h('span', { class: 'num' }, fmt(r.fee)) },
-  { title: thUnit('已收'), titleText: '已收（元）', key: 'received', width: 125, align: 'right', render: (r) => h('span', { class: 'num' }, fmt(r.received)) },
+  { title: '开票情况', key: 'received', width: 175, align: 'right', exportValue: (r) => `开票 ${fmt(r.invoiced)} / 已收 ${fmt(r.received)}`,
+    render: (r) => h('div', [
+      h('div', { class: 'num' }, [h('span', { class: 'psub', style: 'margin-right:6px' }, '开票'), fmt(r.invoiced)]),
+      h('div', { class: 'num' }, [h('span', { class: 'psub', style: 'margin-right:6px' }, '已收'), fmt(r.received)])
+    ]) },
   { title: '负责人', key: 'ownerName', width: 86, render: (r) => r.ownerName || '—' },
   { title: '状态', key: 'status', width: 96, render: (r) => h(NTag, { size: 'small', type: statusType(r.status), bordered: false }, () => r.status) },
   { title: '承接日期', key: 'acceptedDate', width: 108, render: (r) => h('span', { class: 'num mut' }, r.acceptedDate || '—') },
   { title: '创建', key: 'createdAt', width: 132, exportValue: (r) => (r.createdAt || '').slice(0, 10) + (r.createdBy ? ' ' + r.createdBy : ''), render: (r) => h('div', [h('div', { class: 'num mut' }, (r.createdAt || '').slice(0, 10) || '—'), h('div', { class: 'psub' }, r.createdBy || '')]) }
 ]
 // 列显隐（TableTools 工具条控制，存本地）
-const visibleKeys = ref(ALL_COLUMNS.map(c => c.key))
+const visibleKeys = ref(ALL_COLUMNS.map(c => c.key).filter(k => !['price', 'fee'].includes(k)))
 const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.includes(c.key)))
 // 删除项目不在列表里操作（防误删）：统一在项目详情页头部删除。
 
@@ -135,7 +139,7 @@ onMounted(async () => {
 
     <div class="card" style="padding:6px 10px;position:relative">
       <div style="position:absolute;top:13px;right:14px;z-index:6">
-        <TableTools v-model="visibleKeys" :cols="ALL_COLUMNS" :rows="rows" :fetch-all="fetchAllRows" filename="项目台账" storage-key="projects2" />
+        <TableTools v-model="visibleKeys" :cols="ALL_COLUMNS" :rows="rows" :fetch-all="fetchAllRows" filename="项目台账" storage-key="projects3" />
       </div>
       <n-data-table table-layout="fixed" :columns="columns" :data="pagedRows" :loading="loading" :bordered="false" :pagination="false"
         :row-props="(row) => ({ style: 'cursor:pointer', onClick: () => router.push('/projects/' + row.id) })" />
