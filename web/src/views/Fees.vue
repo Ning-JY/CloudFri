@@ -50,33 +50,18 @@ async function uploadInvoiceFor(r, file, onProgress) {
     { onUploadProgress: (e) => { if (e.total) onProgress(Math.round(e.loaded / e.total * 100)) } })
   return data
 }
-const expandedInvKeys = ref([])
 const INVOICE_COLUMNS = [
-  { type: 'expand', width: 36, renderExpand: (r) => h('div', { style: 'padding:4px 8px 8px 36px' }, [
-      (r.allocations && r.allocations.length)
-        ? h('table', { style: 'width:100%;border-collapse:collapse;font-size:13px' }, [
-            h('thead', [h('tr', ['关联项目', '分摊金额（元）'].map((t, i) =>
-              h('th', { style: 'text-align:' + (i ? 'right' : 'left') + ';color:var(--sub);padding:6px 8px;border-bottom:1px solid var(--line)' }, t)))]),
-            h('tbody', r.allocations.map(a => h('tr', { style: 'cursor:pointer', onClick: () => router.push('/projects/' + a.projectId) }, [
-              h('td', { style: 'padding:7px 8px;border-bottom:1px solid var(--line-soft)' }, [h('span', { class: 'num faint', style: 'margin-right:6px' }, a.projectCode), a.projectName]),
-              h('td', { class: 'num', style: 'text-align:right;padding:7px 8px;border-bottom:1px solid var(--line-soft)' }, a.amount == null ? '未填' : fmt(a.amount))
-            ])))
-          ])
-        : h('span', { class: 'small faint' }, '未关联项目（整票只挂合同）')
-    ]) },
   { title: '开票日期', key: 'date', width: 104 },
   { title: '发票号', key: 'invoiceNo', width: 190, render: (r) => h('div', [
       r.invoiceNo ? h('span', { class: 'num small' }, r.invoiceNo) : h('span', { class: 'faint' }, '未填'),
       h('div', { class: 'psub' }, r.invoiceFileName ? '发票文件已上传' : '未上传发票')]) },
   { title: '开票单位', key: 'issuer', width: 180, ellipsis: { tooltip: true }, render: (r) => r.issuer || h('span', { class: 'faint' }, '—') },
   { title: '所属合同', key: 'contractNo', width: 230, ellipsis: { tooltip: true },
-    render: (r) => r.contractNo
-      ? h('span', { title: (r.contractName || '') + ((r.allocations && r.allocations.length)
-            ? '\n分摊：' + r.allocations.map(a => a.projectName + ' ' + (a.amount == null ? '未填' : fmt(a.amount))).join('；')
-            : '\n未关联项目') }, r.contractNo + ' ' + (r.contractName || ''))
-      : h('span', { class: 'faint' }, '未指定') },
+    render: (r) => r.contractNo ? h('span', { title: r.contractName || '' }, r.contractNo + ' ' + (r.contractName || '')) : h('span', { class: 'faint' }, '未指定') },
   { title: '关联项目', key: 'allocations', width: 110, render: (r) => (r.allocations && r.allocations.length)
-      ? h('span', { class: 'small' }, r.allocations.length + ' 个项目' + (r.allocations.some(a => a.amount == null) ? ' · 未分摊' : ''))
+      ? h('span', { class: 'small', style: 'cursor:help;border-bottom:1px dashed var(--line)',
+            title: r.allocations.map(a => a.projectCode + ' ' + a.projectName + '：' + (a.amount == null ? '未填' : fmt(a.amount) + ' 元')).join('\n') },
+          r.allocations.length + ' 个项目' + (r.allocations.some(a => a.amount == null) ? ' · 未分摊' : ''))
       : h('span', { class: 'faint small' }, '未关联') },
   { title: thUnit('金额'), titleText: '金额（元）', key: 'amount', width: 145, align: 'right', render: (r) => h('span', { class: 'num', style: 'font-weight:650' }, fmt(r.amount)) },
   { title: '状态', key: 'isReceived', width: 150, render: (r) => r.isReceived
@@ -198,8 +183,7 @@ const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.include
     </div>
     <div class="card" style="padding:6px 10px">
       <template v-if="dimension === 'invoice'">
-        <n-data-table :columns="INVOICE_COLUMNS" :data="invoiceRows" :bordered="false" :scroll-x="1250" :pagination="false"
-          :row-key="(r) => r.id" v-model:expanded-row-keys="expandedInvKeys" />
+        <n-data-table :columns="INVOICE_COLUMNS" :data="invoiceRows" :bordered="false" :scroll-x="1250" :pagination="false" />
         <Pager v-model:page="pagerInv.page.value" v-model:page-size="pagerInv.pageSize.value" :total="totalInv" />
       </template>
       <n-data-table v-else-if="dimension === 'contract'" :columns="CONTRACT_COLUMNS" :data="contractRows" :bordered="false" :scroll-x="1180" :pagination="false"
