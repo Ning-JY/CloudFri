@@ -15,7 +15,7 @@ public class BidService
     public BidService(AppDbContext db, FileStorage storage, ProjectService projects)
     { _db = db; _storage = storage; _projects = projects; }
 
-    public record BidReq(string Name, string Client, string? Agency, DateTime? Deadline, DateTime? OpenDate,
+    public record BidReq(string Name, string Client, string? Agency, string? Deadline, string? OpenDate,
         decimal? LimitAmount, decimal? Deposit, decimal? WinAmount, string Status, int? OwnerMemberId, string? Note);
 
     public async Task<object> ListAsync(string? q, string? status, int? year, int? ownerId, int page, int pageSize)
@@ -81,10 +81,13 @@ public class BidService
         return null;
     }
 
+    private static DateTime? ParseDt(string? s)
+        => DateTime.TryParse(s, out var d) ? d : null;
+
     private static void Apply(Bid b, BidReq req)
     {
         b.Name = req.Name.Trim(); b.Client = req.Client.Trim(); b.Agency = req.Agency;
-        b.Deadline = req.Deadline; b.OpenDate = req.OpenDate;
+        b.Deadline = ParseDt(req.Deadline); b.OpenDate = ParseDt(req.OpenDate);
         b.LimitAmount = req.LimitAmount; b.Deposit = req.Deposit; b.WinAmount = req.WinAmount;
         b.Status = req.Status; b.OwnerMemberId = req.OwnerMemberId; b.Note = req.Note;
         b.UpdatedAt = DateTime.Now;
@@ -123,7 +126,7 @@ public class BidService
     }
 
     // ---------- 投标文件 ----------
-    public static readonly string[] Categories = { "招标文件", "商务部分", "技术部分" };
+    public static readonly string[] Categories = { "招标文件", "商务部分", "技术部分", "中标通知书" };
 
     public async Task<(BidFile? File, string? Error)> UploadAsync(int bidId, string category, IFormFile file, string uploadedBy)
     {
