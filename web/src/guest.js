@@ -101,7 +101,7 @@ function projectDetail(p) {
   }).filter(Boolean)
   const receipts = db.receipts.filter(r => allocsOf(r).some(a => a.projectId === p.id)).map(r => {
     const c = r.contractId ? contractOf(r.contractId) : null
-    return { id: r.id, date: r.date, amount: r.amount, method: r.method, handler: r.handler, note: r.note, contractId: r.contractId, invoiceNo: r.invoiceNo, invoiceFileName: r.invoiceFileName ?? null, isReceived: r.isReceived, receivedDate: r.receivedDate, contractNo: c?.no ?? null, contractName: c?.name ?? null,
+    return { id: r.id, date: r.date, amount: r.amount, method: r.method, handler: r.handler, note: r.note, contractId: r.contractId, invoiceNo: r.invoiceNo, issuer: r.issuer ?? null, invoiceFileName: r.invoiceFileName ?? null, isReceived: r.isReceived, receivedDate: r.receivedDate, contractNo: c?.no ?? null, contractName: c?.name ?? null,
       allocAmount: sum(allocsOf(r).filter(a => a.projectId === p.id), a => a.amount),
       allocations: allocsOf(r).map(a => { const ap = projectOf(a.projectId); return { projectId: a.projectId, projectCode: ap?.code ?? '', projectName: ap?.name ?? '', amount: a.amount } }) }
   })
@@ -134,7 +134,7 @@ function contractListRow(c) {
     projects: links.map(l => projectOf(l.projectId)?.name).filter(Boolean)
   }
 }
-const allocsOf = (r) => (r.allocations && r.allocations.length) ? r.allocations : [{ projectId: r.projectId, amount: r.amount }]
+const allocsOf = (r) => Array.isArray(r.allocations) ? r.allocations : [{ projectId: r.projectId, amount: r.amount }]
 const allocSumFor = (pid, contractId, receivedOnly) => sum(db.receipts.filter(r =>
   (contractId === undefined || (r.contractId ?? null) === contractId) && (!receivedOnly || r.isReceived)),
   r => sum(allocsOf(r).filter(a => a.projectId === pid), a => a.amount))
@@ -143,7 +143,7 @@ function feesReceiptRow(r) {
   const c = r.contractId ? contractOf(r.contractId) : null
   return {
     id: r.id, date: r.date, amount: r.amount, method: r.method, handler: r.handler, note: r.note,
-    invoiceNo: r.invoiceNo, invoiceFileName: r.invoiceFileName ?? null, isReceived: r.isReceived, receivedDate: r.receivedDate,
+    invoiceNo: r.invoiceNo, issuer: r.issuer ?? null, invoiceFileName: r.invoiceFileName ?? null, isReceived: r.isReceived, receivedDate: r.receivedDate,
     projectId: r.projectId, projectCode: p?.code ?? '', projectName: p?.name ?? '',
     contractId: r.contractId, contractNo: c?.no ?? null, contractName: c?.name ?? null,
     allocations: allocsOf(r).map(a => { const ap = projectOf(a.projectId); return { projectId: a.projectId, projectCode: ap?.code ?? '', projectName: ap?.name ?? '', amount: a.amount } })
@@ -396,17 +396,19 @@ export function guestAdapter(config) {
 
   // ===== 收款（开票/确认收款/编辑/删除） =====
   if ((m = M(/^\/projects\/(\d+)\/receipts$/)) && method === 'post') {
-    const r = { id: nid(), projectId: +m[1], contractId: body.contractId ?? null, date: body.date, amount: body.amount, method: body.method ?? null, handler: body.handler ?? null, note: body.note ?? null, invoiceNo: body.invoiceNo ?? null, isReceived: false, receivedDate: null }
+    if (!body.contractId) return fail(config, 400, '请选择所属合同（不选合同不能开票）')
+    const r = { id: nid(), projectId: body.allocations?.[0]?.projectId ?? +m[1], contractId: body.contractId, date: body.date, amount: body.amount, method: body.method ?? null, handler: body.handler ?? null, note: body.note ?? null, invoiceNo: body.invoiceNo ?? null, issuer: body.issuer ?? null, allocations: body.allocations ?? [], isReceived: false, receivedDate: null }
     db.receipts.push(r)
     return J({ id: r.id })
   }
   if ((m = M(/^\/projects\/(\d+)\/receipts\/(\d+)$/)) && method === 'put') {
-    const r = db.receipts.find(x => x.id === +m[2] && x.projectId === +m[1]); if (!r) return notFound(config, '收款记录')
-    Object.assign(r, { date: body.date, amount: body.amount, method: body.method ?? null, handler: body.handler ?? null, note: body.note ?? null, contractId: body.contractId ?? null, invoiceNo: body.invoiceNo ?? null, isReceived: !!body.isReceived, receivedDate: body.isReceived ? (body.receivedDate ?? r.receivedDate ?? today()) : null })
+    const r = db.receipts.find(x => x.id === +m[2]); if (!r) return notFound(config, '收款记录')
+    if (!body.contractId) return fail(config, 400, '请选择所属合同（不选合同不能开票）')
+    Object.assign(r, { date: body.date, amount: body.amount, method: body.method ?? null, handler: body.handler ?? null, note: body.note ?? null, contractId: body.contractId, invoiceNo: body.invoiceNo ?? null, issuer: body.issuer ?? null, allocations: body.allocations ?? [], projectId: body.allocations?.[0]?.projectId ?? r.projectId, isReceived: !!body.isReceived, receivedDate: body.isReceived ? (body.receivedDate ?? r.receivedDate ?? today()) : null })
     return J({ id: r.id })
   }
   if ((m = M(/^\/projects\/(\d+)\/receipts\/(\d+)\/confirm$/)) && method === 'post') {
-    const r = db.receipts.find(x => x.id === +m[2] && x.projectId === +m[1]); if (!r) return notFound(config, '收款记录')
+    const r = db.receipts.find(x => x.id === +m[2]); if (!r) return notFound(config, '收款记录')
     r.isReceived = true; r.receivedDate = body?.receivedDate ?? today()
     return J({ id: r.id, isReceived: true, receivedDate: r.receivedDate })
   }
@@ -598,8 +600,11 @@ export function guestAdapter(config) {
     const linked = new Set(db.links.map(l => l.projectId))
     const rows = db.contracts.map(c => {
       const ps = db.links.filter(l => l.contractId === c.id).map(l => projectOf(l.projectId)).filter(Boolean).map(p => projRow(p, c.id))
+      const unInv = sum(db.receipts.filter(r => r.contractId === c.id && allocsOf(r).length === 0), r => r.amount)
+      const unRec = sum(db.receipts.filter(r => r.contractId === c.id && r.isReceived && allocsOf(r).length === 0), r => r.amount)
       return { id: c.id, no: c.no, name: c.name, partyA: c.partyA, amount: c.amount, projectCount: ps.length,
-        fee: sum(ps, x => x.fee), invoiced: sum(ps, x => x.invoiced), received: sum(ps, x => x.received), projects: ps }
+        fee: sum(ps, x => x.fee), invoiced: sum(ps, x => x.invoiced) + unInv, received: sum(ps, x => x.received) + unRec,
+        unallocatedInvoiced: unInv, unallocatedReceived: unRec, projects: ps }
     })
     const un = db.projects.filter(p => !linked.has(p.id)).map(p => projRow(p, null))
     if (un.length) rows.push({ id: null, no: null, name: '未关联合同', partyA: null, amount: null, projectCount: un.length,

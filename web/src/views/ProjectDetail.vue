@@ -6,8 +6,7 @@ import { useMessage, useDialog } from 'naive-ui'
 import api, { errMsg, getAll } from '../api'
 import { fmt, fmtSize, avatarFor, cutRate, fileKind, todayStr, iconBtn, thUnit } from '../utils'
 import PreviewModal from '../components/PreviewModal.vue'
-import ReceiptEditModal from '../components/ReceiptEditModal.vue'
-import AllocEditor from '../components/AllocEditor.vue'
+import ReceiptFormModal from '../components/ReceiptFormModal.vue'
 import GcfxPanel from '../components/GcfxPanel.vue'
 import { useDicts } from '../stores/dicts'
 import TableTools from '../components/TableTools.vue'
@@ -457,25 +456,11 @@ async function unlink(contractId) {
 }
 
 // 开票 / 确认收款两段式（v1.1）：先登记开票（发票号+开票日期），钱到账后再确认收款
-const showReceipt = ref(false)
-const rf = ref({ date: todayStr(), amount: null, method: '银行转账', handler: '', note: '', contractId: null, invoiceNo: '' })
-const rfAllocations = ref([])
-const allProjects = ref([])
-async function openReceipt() {
-  rf.value = { date: todayStr(), amount: null, method: '银行转账', handler: '', note: '', contractId: null, invoiceNo: '' }
-  rfAllocations.value = [{ projectId: id, amount: null }]
-  if (!allProjects.value.length) { try { allProjects.value = await getAll('/projects') } catch {} }
-  showReceipt.value = true
-}
-async function addReceipt() {
-  if (!rf.value.date || !rf.value.amount) { message.warning('请填写开票日期和金额'); return }
-  try {
-    await api.post(`/projects/${id}/receipts`, { ...rf.value, allocations: rfAllocations.value.filter(a => a.projectId && a.amount > 0) })
-    message.success('开票已登记（待收款）')
-    showReceipt.value = false
-    await load()
-  } catch (e) { message.error(errMsg(e)) }
-}
+// 新增/编辑共用 ReceiptFormModal（合同必填、分摊要么都不填要么都填且合计相等）
+const showRecForm = ref(false)
+const editRecRow = ref(null)
+function openReceipt() { editRecRow.value = null; showRecForm.value = true }
+function openRecEdit(r) { editRecRow.value = r; showRecForm.value = true }
 // 确认收款：选到账日期 → 该笔变为已收款
 const showConfirm = ref(false)
 const cfRow = ref(null)
@@ -494,10 +479,6 @@ async function delReceipt(rid) {
   message.success('已删除')
   await load()
 }
-// 编辑开票（与收费台账共用 ReceiptEditModal 组件）
-const showRecEdit = ref(false)
-const editRecRow = ref(null)
-function openRecEdit(r) { editRecRow.value = r; showRecEdit.value = true }
 
 // 发票文件（行内直接操作：上传/重传走共用 UploadBtn，后端同一端点覆盖替换并删旧文件）
 async function uploadInvoice(r, file, onProgress) {
@@ -932,35 +913,8 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
       </template>
     </n-modal>
 
-    <!-- 新增开票（登记发票，确认收款是后续第二步） -->
-    <n-modal v-model:show="showReceipt" preset="card" title="新增开票" style="width:560px;border-radius:16px">
-      <n-form label-placement="top">
-        <n-form-item label="开票日期"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="rf.date" value-format="yyyy-MM-dd" type="date" style="width:100%" /></n-form-item>
-        <n-form-item label="发票号"><n-input v-model:value="rf.invoiceNo" placeholder="发票号码（可后补）" /></n-form-item>
-        <n-form-item label="整票金额（元）"><n-input-number v-model:value="rf.amount" :min="0" style="width:100%"  :precision="2"/></n-form-item>
-        <n-form-item label="项目分摊（一张票可分摊多个项目，合计须等于整票金额）">
-          <AllocEditor v-model="rfAllocations" :projects="allProjects" :total="rf.amount" />
-        </n-form-item>
-        <n-form-item label="所属合同（可选）">
-          <n-select v-model:value="rf.contractId" clearable :options="d.contracts.map(c => ({ label: c.no + ' · ' + c.name, value: c.id }))" placeholder="未指定合同" />
-        </n-form-item>
-        <n-grid :cols="2" :x-gap="12">
-          <n-form-item-gi label="方式"><n-select v-model:value="rf.method" :options="['银行转账', '现金', '承兑汇票', '其他'].map(t => ({ label: t, value: t }))" /></n-form-item-gi>
-          <n-form-item-gi label="经办人"><n-input v-model:value="rf.handler" /></n-form-item-gi>
-        </n-grid>
-        <n-form-item label="备注"><n-input v-model:value="rf.note" /></n-form-item>
-      </n-form>
-      <p class="small faint">登记后状态为「已开票 · 待收款」；钱到账后在列表里点 ✓「确认收款」。</p>
-      <template #footer>
-        <div style="display:flex;justify-content:flex-end;gap:10px">
-          <n-button @click="showReceipt = false">取消</n-button>
-          <n-button type="primary" @click="addReceipt">保存开票</n-button>
-        </div>
-      </template>
-    </n-modal>
-
-    <!-- 编辑开票（共用组件） -->
-    <ReceiptEditModal v-model:show="showRecEdit" :receipt="editRecRow" :project-id="id" @saved="load" />
+    <!-- 新增/编辑开票（与收费台账共用 ReceiptFormModal，同一套流程） -->
+    <ReceiptFormModal v-model:show="showRecForm" :receipt="editRecRow" :project-id="id" @saved="load" />
 
     <!-- 确认收款 -->
     <n-modal v-model:show="showConfirm" preset="card" title="确认收款" style="width:400px;border-radius:16px">

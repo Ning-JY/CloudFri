@@ -65,13 +65,20 @@ public class FeeService
             var pids = links.Where(l => l.ContractId == c.Id).Select(l => l.ProjectId).ToList();
             pids.ForEach(id => linkedProjectIds.Add(id));
             var ps = projects.Where(p => pids.Contains(p.Id)).Select(p => ProjRow(p, c.Id)).ToList();
+            // 合同已开票/已收按整票计（含未分摊的票），项目行只计分摊部分，差额即未分摊
+            var cInvoiced = allocs.Where(a => a.ContractId == c.Id).Sum(a => a.Amount)
+                + await _db.Receipts.Where(r => r.ContractId == c.Id && !_db.ReceiptAllocations.Any(a => a.ReceiptId == r.Id)).SumAsync(r => (decimal?)r.Amount) ?? 0;
+            var cReceived = allocs.Where(a => a.ContractId == c.Id && a.IsReceived).Sum(a => a.Amount)
+                + await _db.Receipts.Where(r => r.ContractId == c.Id && r.IsReceived && !_db.ReceiptAllocations.Any(a => a.ReceiptId == r.Id)).SumAsync(r => (decimal?)r.Amount) ?? 0;
             rows.Add(new
             {
                 c.Id, c.No, c.Name, c.PartyA, c.Amount,
                 ProjectCount = ps.Count,
                 Fee = ps.Sum(x => (decimal)((dynamic)x).Fee),
-                Invoiced = ps.Sum(x => (decimal)((dynamic)x).Invoiced),
-                Received = ps.Sum(x => (decimal)((dynamic)x).Received),
+                Invoiced = cInvoiced,
+                Received = cReceived,
+                UnallocatedInvoiced = cInvoiced - ps.Sum(x => (decimal)((dynamic)x).Invoiced),
+                UnallocatedReceived = cReceived - ps.Sum(x => (decimal)((dynamic)x).Received),
                 Projects = ps
             });
         }
@@ -106,7 +113,7 @@ public class FeeService
         var allRows = await query.OrderByDescending(x => x.r.Date).ThenByDescending(x => x.r.Id)
             .Select(x => new
             {
-                x.r.Id, x.r.Date, x.r.Amount, x.r.Method, x.r.Handler, x.r.Note, x.r.InvoiceNo, x.r.InvoiceFileName, x.r.IsReceived, x.r.ReceivedDate,
+                x.r.Id, x.r.Date, x.r.Amount, x.r.Method, x.r.Handler, x.r.Note, x.r.InvoiceNo, x.r.Issuer, x.r.InvoiceFileName, x.r.IsReceived, x.r.ReceivedDate,
                 x.r.ProjectId, ProjectCode = x.p.Code, ProjectName = x.p.Name,
                 x.r.ContractId,
                 ContractNo = x.c != null ? x.c.No : null,
@@ -122,7 +129,7 @@ public class FeeService
                         .ToListAsync()).GroupBy(a => a.ReceiptId).ToDictionary(g => g.Key, g => g.ToList());
         var rows = pageRows.Select(x => new
         {
-            x.Id, x.Date, x.Amount, x.Method, x.Handler, x.Note, x.InvoiceNo, x.InvoiceFileName, x.IsReceived, x.ReceivedDate,
+            x.Id, x.Date, x.Amount, x.Method, x.Handler, x.Note, x.InvoiceNo, x.Issuer, x.InvoiceFileName, x.IsReceived, x.ReceivedDate,
             x.ProjectId, x.ProjectCode, x.ProjectName, x.ContractId, x.ContractNo, x.ContractName,
             Allocations = allocMap.TryGetValue(x.Id, out var al) ? al : null
         }).ToList();

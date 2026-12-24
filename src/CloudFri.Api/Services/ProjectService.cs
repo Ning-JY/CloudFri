@@ -119,7 +119,7 @@ public class ProjectService
                               from c in gj.DefaultIfEmpty()
                               select new
                               {
-                                  r.Id, r.Date, r.Amount, r.Method, r.Handler, r.Note, r.ContractId, r.InvoiceNo, r.InvoiceFileName, r.IsReceived, r.ReceivedDate,
+                                  r.Id, r.Date, r.Amount, r.Method, r.Handler, r.Note, r.ContractId, r.InvoiceNo, r.Issuer, r.InvoiceFileName, r.IsReceived, r.ReceivedDate,
                                   AllocAmount = _db.ReceiptAllocations.Where(a => a.ReceiptId == r.Id && a.ProjectId == id).Sum(a => (decimal?)a.Amount) ?? r.Amount,
                                   Allocations = (from a in _db.ReceiptAllocations join pp in _db.Projects on a.ProjectId equals pp.Id
                                                  where a.ReceiptId == r.Id

@@ -12,15 +12,17 @@ public class ReceiptService
     public ReceiptService(AppDbContext db, FileStorage storage) { _db = db; _storage = storage; }
 
     public record AllocReq(int ProjectId, decimal Amount);
-    public record ReceiptReq(DateOnly Date, decimal Amount, string? Method, string? Handler, string? Note, int? ContractId = null, string? InvoiceNo = null, List<AllocReq>? Allocations = null);
-    public record ReceiptEditReq(DateOnly Date, decimal Amount, string? Method, string? Handler, string? Note, int? ContractId = null, string? InvoiceNo = null, bool IsReceived = false, DateOnly? ReceivedDate = null, List<AllocReq>? Allocations = null);
+    public record ReceiptReq(DateOnly Date, decimal Amount, string? Method, string? Handler, string? Note, int? ContractId = null, string? InvoiceNo = null, List<AllocReq>? Allocations = null, string? Issuer = null);
+    public record ReceiptEditReq(DateOnly Date, decimal Amount, string? Method, string? Handler, string? Note, int? ContractId = null, string? InvoiceNo = null, bool IsReceived = false, DateOnly? ReceivedDate = null, List<AllocReq>? Allocations = null, string? Issuer = null);
 
     /// <summary>校验分摊：不传则默认整票归主项目；传了须每项金额&gt;0、项目不重复、合计等于整票金额，
     /// 且指定合同时每个分摊项目都须已关联该合同。返回 (分摊列表, 错误)。</summary>
     private async Task<(List<AllocReq> Allocs, string? Error)> ValidateAllocationsAsync(int mainProjectId, decimal total, int? contractId, List<AllocReq>? allocs)
     {
-        if (allocs == null || allocs.Count == 0)
+        if (allocs == null)
             return (new List<AllocReq> { new(mainProjectId, total) }, null);
+        if (allocs.Count == 0)
+            return (allocs, null);  // 都不填：整票只挂合同、不分到项目
         if (allocs.Any(a => a.Amount <= 0)) return (allocs, "分摊金额必须大于 0");
         if (allocs.Select(a => a.ProjectId).Distinct().Count() != allocs.Count) return (allocs, "分摊项目不能重复");
         if (Math.Abs(allocs.Sum(a => a.Amount) - total) > 0.01m)
@@ -58,11 +60,12 @@ public class ReceiptService
     public async Task<(Receipt? Rec, string? Error, bool ProjectMissing)> CreateAsync(int projectId, ReceiptReq req)
     {
         if (!await _db.Projects.AnyAsync(x => x.Id == projectId)) return (null, null, true);
+        if (req.ContractId == null) return (null, "请选择所属合同（不选合同不能开票）", false);
         var error = await ValidateContractAsync(projectId, req.ContractId);
         if (error != null) return (null, error, false);
         var (allocs, allocErr) = await ValidateAllocationsAsync(projectId, req.Amount, req.ContractId, req.Allocations);
         if (allocErr != null) return (null, allocErr, false);
-        var r = new Receipt { ProjectId = allocs[0].ProjectId, ContractId = req.ContractId, Date = req.Date, Amount = req.Amount, Method = req.Method, Handler = req.Handler, Note = req.Note, InvoiceNo = req.InvoiceNo, IsReceived = false };
+        var r = new Receipt { ProjectId = allocs.Count > 0 ? allocs[0].ProjectId : projectId, Issuer = req.Issuer, ContractId = req.ContractId, Date = req.Date, Amount = req.Amount, Method = req.Method, Handler = req.Handler, Note = req.Note, InvoiceNo = req.InvoiceNo, IsReceived = false };
         _db.Receipts.Add(r);
         await _db.SaveChangesAsync();
         await ReplaceAllocationsAsync(r.Id, allocs);
@@ -74,6 +77,7 @@ public class ReceiptService
     {
         var r = await _db.Receipts.FirstOrDefaultAsync(x => x.Id == id);
         if (r == null) return (null, null);
+        if (req.ContractId == null) return (null, "请选择所属合同（不选合同不能开票）");
         var error = await ValidateContractAsync(projectId, req.ContractId);
         if (error != null) return (null, error);
         var (allocs, allocErr) = await ValidateAllocationsAsync(projectId, req.Amount, req.ContractId, req.Allocations);
@@ -89,7 +93,8 @@ public class ReceiptService
         r.ReceivedDate = req.IsReceived
             ? (req.ReceivedDate ?? r.ReceivedDate ?? DateOnly.FromDateTime(DateTime.Now))
             : null;
-        r.ProjectId = allocs[0].ProjectId;
+        r.ProjectId = allocs.Count > 0 ? allocs[0].ProjectId : projectId;
+        r.Issuer = req.Issuer;
         await _db.SaveChangesAsync();
         await ReplaceAllocationsAsync(r.Id, allocs);
         return (r, null);

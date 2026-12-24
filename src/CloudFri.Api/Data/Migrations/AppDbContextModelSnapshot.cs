@@ -774,6 +774,9 @@ namespace CloudFri.Api.Data.Migrations
                     b.Property<bool>("IsReceived")
                         .HasColumnType("tinyint(1)");
 
+                    b.Property<string>("Issuer")
+                        .HasColumnType("longtext");
+
                     b.Property<string>("Method")
                         .HasColumnType("longtext");
 
