@@ -316,3 +316,44 @@ public class DictItem
     public int Sort { get; set; }
     public bool IsActive { get; set; } = true;
 }
+
+/// <summary>投标台账。Status：报名中/编制中/已递交/已开标/已中标/未中标/流标废标。
+/// 不存我方报价（用户 2026-12-24 定：容易泄露）。中标后一键生成项目，ProjectId 关联防重复生成。</summary>
+public class Bid
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    /// <summary>招标人（甲方）。</summary>
+    public string Client { get; set; } = "";
+    /// <summary>招标代理。</summary>
+    public string? Agency { get; set; }
+    public DateTime? Deadline { get; set; }
+    public DateTime? OpenDate { get; set; }
+    /// <summary>招标限价（元）。</summary>
+    public decimal? LimitAmount { get; set; }
+    /// <summary>投标保证金（元）。</summary>
+    public decimal? Deposit { get; set; }
+    /// <summary>中标金额（元，中标后填，生成项目时带过去）。</summary>
+    public decimal? WinAmount { get; set; }
+    public string Status { get; set; } = "报名中";
+    public int? OwnerMemberId { get; set; }
+    public string? Note { get; set; }
+    /// <summary>已生成的项目 Id（中标一键生成后写入）。</summary>
+    public int? ProjectId { get; set; }
+    public string? CreatedBy { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+    public DateTime UpdatedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>投标文件。Category：招标文件/商务部分/技术部分。</summary>
+public class BidFile
+{
+    public int Id { get; set; }
+    public int BidId { get; set; }
+    public string Category { get; set; } = "招标文件";
+    public string FileName { get; set; } = "";
+    public string StoredPath { get; set; } = "";
+    public long SizeBytes { get; set; }
+    public string? UploadedBy { get; set; }
+    public DateTime UploadedAt { get; set; } = DateTime.Now;
+}
