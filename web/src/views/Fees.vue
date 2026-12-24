@@ -5,7 +5,9 @@ import { NTag, useMessage } from 'naive-ui'
 import api, { errMsg, getAll } from '../api'
 import { fmt, statusType, todayStr, iconBtn, thUnit, nameCell } from '../utils'
 import TableTools from '../components/TableTools.vue'
-import AllocEditor from '../components/AllocEditor.vue'
+import ReceiptFormModal from '../components/ReceiptFormModal.vue'
+import PreviewModal from '../components/PreviewModal.vue'
+import UploadBtn from '../components/UploadBtn.vue'
 import Pager from '../components/Pager.vue'
 import { usePager } from '../composables/usePager'
 
@@ -19,7 +21,58 @@ const totals = ref({ feeTotal: 0, receivedTotal: 0, invoicedTotal: 0, projectCou
 const totalMain = ref(0)
 const invoicedTotal = computed(() => totals.value.invoicedTotal || 0)
 const allContracts = ref([])
-const dimension = ref('contract')  // contract 按合同（默认）/ project 按项目
+const dimension = ref('invoice')  // invoice 按发票（默认）/ contract 按合同 / project 按项目
+const invoiceRows = ref([])
+const pagerInv = usePager()
+const totalInv = ref(0)
+async function loadInvoices(resetPage = true) {
+  if (resetPage !== false) pagerInv.reset()
+  const { data } = await api.get('/fees/receipts', { params: { page: pagerInv.page.value, pageSize: pagerInv.pageSize.value } })
+  invoiceRows.value = data.rows
+  totalInv.value = data.count
+}
+const showForm = ref(false)
+const editRow = ref(null)
+function openAdd() { editRow.value = null; showForm.value = true }
+function openEdit(r) { editRow.value = r; showForm.value = true }
+const previewRef = ref(null)
+async function confirmReceipt(r) {
+  try {
+    await api.post(`/projects/${r.projectId}/receipts/${r.id}/confirm`, { receivedDate: todayStr() })
+    message.success('已确认收款（到账日期为今天，如需改日期请编辑这张票）')
+    load()
+  } catch (e) { message.error(errMsg(e)) }
+}
+async function uploadInvoiceFor(r, file, onProgress) {
+  const fd = new FormData()
+  fd.append('file', file)
+  const { data } = await api.post(`/projects/${r.projectId}/receipts/${r.id}/invoice`, fd,
+    { onUploadProgress: (e) => { if (e.total) onProgress(Math.round(e.loaded / e.total * 100)) } })
+  return data
+}
+const INVOICE_COLUMNS = [
+  { title: '开票日期', key: 'date', width: 104 },
+  { title: '发票号', key: 'invoiceNo', width: 190, render: (r) => h('div', [
+      r.invoiceNo ? h('span', { class: 'num small' }, r.invoiceNo) : h('span', { class: 'faint' }, '未填'),
+      h('div', { class: 'psub' }, r.invoiceFileName ? '发票文件已上传' : '未上传发票')]) },
+  { title: '开票单位', key: 'issuer', width: 180, ellipsis: { tooltip: true }, render: (r) => r.issuer || h('span', { class: 'faint' }, '—') },
+  { title: '所属合同', key: 'contractNo', width: 200, ellipsis: { tooltip: true },
+    render: (r) => r.contractNo ? h('span', { title: r.contractName || '' }, r.contractNo + ' ' + (r.contractName || '')) : h('span', { class: 'faint' }, '未指定') },
+  { title: '项目分摊', key: 'allocations', render: (r) => (r.allocations && r.allocations.length)
+      ? h('div', r.allocations.map(a => h('div', { class: 'small' }, [a.projectName + ' · ', h('span', { class: 'num' }, fmt(a.amount))])))
+      : h('span', { class: 'faint small' }, '未分摊') },
+  { title: thUnit('金额'), titleText: '金额（元）', key: 'amount', width: 145, align: 'right', render: (r) => h('span', { class: 'num', style: 'font-weight:650' }, fmt(r.amount)) },
+  { title: '状态', key: 'isReceived', width: 150, render: (r) => r.isReceived
+      ? h(NTag, { size: 'small', type: 'success', bordered: false }, () => '已收款 · ' + (r.receivedDate || ''))
+      : h(NTag, { size: 'small', type: 'warning', bordered: false }, () => '已开票 · 待收款') },
+  { title: '', key: 'act', width: 210, render: (r) => h('div', { style: 'display:flex;gap:6px;align-items:center' }, [
+      h('button', { class: 'mini-btn', onClick: () => openEdit(r) }, '编辑'),
+      r.invoiceFileName
+        ? h('button', { class: 'mini-btn', onClick: () => previewRef.value?.open(`/projects/${r.projectId}/receipts/${r.id}/invoice/download`, r.invoiceFileName) }, '预览发票')
+        : h(UploadBtn, { size: 'tiny', ghost: true, silent: true, label: '上传发票', upload: (file, prog) => uploadInvoiceFor(r, file, prog), onDone: () => load() }),
+      r.isReceived ? null : h('button', { class: 'mini-btn', onClick: () => confirmReceipt(r) }, '确认收款')
+    ]) }
+]
 const contractRows = ref([])
 const expandedKeys = ref([])
 async function loadByContract() {
@@ -34,6 +87,7 @@ async function load(resetPage = true) {
   totals.value = data.totals
   totalMain.value = data.total
   loadByContract()
+  loadInvoices()
 }
 const allProjects = ref([])
 onMounted(async () => {
@@ -42,41 +96,7 @@ onMounted(async () => {
   load()
 })
 watch([pagerMain.page, pagerMain.pageSize], () => load(false))
-
-// 新增开票（直接在本页登记，不必进项目详情；选项目后可指定该项目关联的合同）
-const showAdd = ref(false)
-const rf = ref({ projectId: null, contractId: null, date: todayStr(), amount: null, method: '银行转账', handler: '', note: '', invoiceNo: '' })
-const rfAllocations = ref([])
-const rfContracts = ref([])
-function openAdd() {
-  rf.value = { projectId: null, contractId: null, date: todayStr(), amount: null, method: '银行转账', handler: '', note: '', invoiceNo: '' }
-  rfAllocations.value = []
-  rfContracts.value = []
-  showAdd.value = true
-}
-async function onRfProject(pid) {
-  rfAllocations.value = pid ? [{ projectId: pid, amount: rf.value.amount }] : []
-  rf.value.contractId = null
-  rfContracts.value = []
-  if (!pid) return
-  try {
-    const { data } = await api.get('/projects/' + pid)
-    rfContracts.value = data.contracts || []
-  } catch { /* 拉不到合同时不阻塞登记 */ }
-}
-async function addReceipt() {
-  if (!rf.value.projectId) { message.warning('请选择项目'); return }
-  if (!rf.value.date || !rf.value.amount) { message.warning('请填写开票日期和金额'); return }
-  try {
-    await api.post(`/projects/${rf.value.projectId}/receipts`, {
-      date: rf.value.date, amount: rf.value.amount, method: rf.value.method, handler: rf.value.handler, note: rf.value.note, contractId: rf.value.contractId, invoiceNo: rf.value.invoiceNo || null,
-      allocations: rfAllocations.value.filter(a => a.projectId && a.amount > 0)
-    })
-    message.success('开票已登记（待收款）')
-    showAdd.value = false
-    load()
-  } catch (e) { message.error(errMsg(e)) }
-}
+watch([pagerInv.page, pagerInv.pageSize], () => loadInvoices(false))
 
 const ALL_COLUMNS = [
   { title: '编号', key: 'code', width: 118, render: (r) => h('span', { class: 'num faint' }, r.code) },
@@ -104,11 +124,19 @@ const CONTRACT_COLUMNS = [
       h('table', { style: 'width:100%;border-collapse:collapse;font-size:13px' }, [
         h('thead', [h('tr', ['分摊项目', '应收（元）', '已开票（元）', '已收（元）', '待收（元）'].map((t, i) =>
           h('th', { style: 'text-align:' + (i ? 'right' : 'left') + ';color:var(--sub);padding:6px 8px;border-bottom:1px solid var(--line)' }, t)))]),
-        h('tbody', r.projects.map(p => h('tr', { style: 'cursor:pointer', onClick: () => router.push('/projects/' + p.id) }, [
+        h('tbody', [...r.projects.map(p => h('tr', { style: 'cursor:pointer', onClick: () => router.push('/projects/' + p.id) }, [
           h('td', { style: 'padding:7px 8px;border-bottom:1px solid var(--line-soft)' }, [h('span', { class: 'num faint', style: 'margin-right:6px' }, p.code), p.name]),
           ...[p.fee, p.invoiced, p.received, Math.max(p.fee - p.received, 0)].map((v, i) =>
             h('td', { class: 'num' + (i === 3 && v > 0 ? ' neg' : ''), style: 'text-align:right;padding:7px 8px;border-bottom:1px solid var(--line-soft)' }, fmt(v)))
-        ])))
+        ])),
+        ...(r.unallocatedInvoiced > 0 ? [h('tr', [
+          h('td', { style: 'padding:7px 8px' }, [h('span', { class: 'faint' }, '未分摊（整票只挂合同）')]),
+          h('td', { class: 'sub' }, ''), h('td', { class: 'num', style: 'text-align:right;padding:7px 8px' }, '—'),
+          h('td', { class: 'num', style: 'text-align:right;padding:7px 8px' }, '—'),
+          h('td', { class: 'num', style: 'text-align:right;padding:7px 8px' }, fmt(r.unallocatedInvoiced)),
+          h('td', { class: 'num', style: 'text-align:right;padding:7px 8px' }, fmt(r.unallocatedReceived || 0)),
+          h('td', { class: 'num', style: 'text-align:right;padding:7px 8px' }, fmt(Math.max(r.unallocatedInvoiced - (r.unallocatedReceived || 0), 0)))
+        ])] : [])])
       ])
     ]) },
   { title: '合同', key: 'name', render: (r) => h('div', [
@@ -141,55 +169,36 @@ const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.include
       <div style="display:flex;gap:10px;align-items:center">
         <b style="font-size:14.5px">收费明细</b>
         <n-radio-group v-model:value="dimension" size="small">
+          <n-radio-button value="invoice">按发票</n-radio-button>
           <n-radio-button value="contract">按合同</n-radio-button>
           <n-radio-button value="project">按项目</n-radio-button>
         </n-radio-group>
-        <span class="small faint">{{ dimension === 'contract' ? '点击行首箭头展开各项目分摊' : '按项目展示' }}</span>
+        <span class="small faint">{{ dimension === 'invoice' ? '每行一张票，可编辑、上传发票、确认收款' : dimension === 'contract' ? '整行任意位置点击展开/收起项目分摊' : '按项目展示' }}</span>
         <div style="flex:1"></div>
         <TableTools v-if="dimension === 'project'" v-model="visibleKeys" :cols="ALL_COLUMNS" :rows="rows" :fetch-all="fetchAllMain" filename="项目收费明细" storage-key="fees-main" />
         <n-button type="primary" @click="openAdd">+ 新增开票</n-button>
       </div>
     </div>
     <div class="card" style="padding:6px 10px">
-      <n-data-table v-if="dimension === 'contract'" :columns="CONTRACT_COLUMNS" :data="contractRows" :bordered="false" :scroll-x="1180" :pagination="false"
-        :row-key="(r) => r.id ?? 'none'" v-model:expanded-row-keys="expandedKeys" />
+      <template v-if="dimension === 'invoice'">
+        <n-data-table :columns="INVOICE_COLUMNS" :data="invoiceRows" :bordered="false" :scroll-x="1250" :pagination="false" />
+        <Pager v-model:page="pagerInv.page.value" v-model:page-size="pagerInv.pageSize.value" :total="totalInv" />
+      </template>
+      <n-data-table v-else-if="dimension === 'contract'" :columns="CONTRACT_COLUMNS" :data="contractRows" :bordered="false" :scroll-x="1180" :pagination="false"
+        :row-key="(r) => r.id ?? 'none'" v-model:expanded-row-keys="expandedKeys"
+        :row-props="(row) => ({ style: 'cursor:pointer', onClick: () => { const k = row.id ?? 'none'; expandedKeys = expandedKeys.includes(k) ? expandedKeys.filter(x => x !== k) : [...expandedKeys, k] } })" />
       <template v-else>
         <n-data-table :columns="columns" :data="pagedRows" :bordered="false" :scroll-x="1210" :pagination="false"
           :row-props="(row) => ({ style: 'cursor:pointer', onClick: () => router.push('/projects/' + row.id) })" />
         <Pager v-model:page="pagerMain.page.value" v-model:page-size="pagerMain.pageSize.value" :total="totalMain" />
       </template>
+      <div v-if="dimension === 'invoice' && !invoiceRows.length" class="faint" style="text-align:center;padding:26px">暂无开票，点右上角「新增开票」登记</div>
       <div v-if="dimension === 'contract' && !contractRows.length" class="faint" style="text-align:center;padding:26px">暂无合同收费数据</div>
       <div v-if="dimension === 'project' && !rows.length" class="faint" style="text-align:center;padding:26px">暂无项目收费数据</div>
-      <p class="small faint" style="padding:6px 10px">点右上角「新增开票」直接登记，一张票可分摊多个项目；按项目时点击行进入项目详情。</p>
+      <p class="small faint" style="padding:6px 10px">新增开票须选所属合同，分摊要么都不填、要么都填且合计等于开票金额；按项目时点击行进入项目详情。</p>
     </div>
 
-    <n-modal v-model:show="showAdd" preset="card" title="新增开票" style="width:560px;border-radius:16px">
-      <n-form label-placement="top">
-        <n-form-item label="项目">
-          <n-select v-model:value="rf.projectId" filterable :options="rows.map(r => ({ label: r.code + ' · ' + r.name, value: r.id }))" placeholder="选择项目" @update:value="onRfProject" />
-        </n-form-item>
-        <n-form-item label="所属合同（可选）">
-          <n-select v-model:value="rf.contractId" clearable :options="rfContracts.map(c => ({ label: c.no + ' · ' + c.name, value: c.id }))" :placeholder="rf.projectId ? '未指定合同' : '先选择项目'" />
-        </n-form-item>
-        <n-form-item label="开票日期"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="rf.date" value-format="yyyy-MM-dd" type="date" style="width:100%" /></n-form-item>
-        <n-form-item label="发票号"><n-input v-model:value="rf.invoiceNo" placeholder="发票号码（可后补）" /></n-form-item>
-        <n-form-item label="整票金额（元）"><n-input-number v-model:value="rf.amount" :min="0" style="width:100%"  :precision="2"/></n-form-item>
-        <n-form-item label="项目分摊（一张票可分摊多个项目，合计须等于整票金额）">
-          <AllocEditor v-model="rfAllocations" :projects="allProjects" :total="rf.amount" />
-        </n-form-item>
-        <n-grid :cols="2" :x-gap="12">
-          <n-form-item-gi label="方式"><n-select v-model:value="rf.method" :options="['银行转账', '现金', '承兑汇票', '其他'].map(t => ({ label: t, value: t }))" /></n-form-item-gi>
-          <n-form-item-gi label="经办人"><n-input v-model:value="rf.handler" /></n-form-item-gi>
-        </n-grid>
-        <n-form-item label="备注"><n-input v-model:value="rf.note" /></n-form-item>
-      </n-form>
-      <template #footer>
-        <div style="display:flex;justify-content:flex-end;gap:10px">
-          <n-button @click="showAdd = false">取消</n-button>
-          <n-button type="primary" @click="addReceipt">保存开票</n-button>
-        </div>
-      </template>
-    </n-modal>
-
+    <ReceiptFormModal v-model:show="showForm" :receipt="editRow" @saved="load" />
+    <PreviewModal ref="previewRef" />
   </div>
 </template>

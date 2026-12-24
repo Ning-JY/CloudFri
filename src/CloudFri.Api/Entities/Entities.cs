@@ -153,6 +153,8 @@ public class Receipt
     /// <summary>开票/收款两段式（v1.1，仿 EnterpriseMS）：登记时为开票（Date=开票日期、InvoiceNo=发票号），
     /// 确认收款后 IsReceived=true 并记 ReceivedDate；「已收」汇总只计 IsReceived 的记录。</summary>
     public string? InvoiceNo { get; set; }
+    /// <summary>开票单位（单独存字段，选合同时默认带出甲方、可改）。</summary>
+    public string? Issuer { get; set; }
     /// <summary>发票文件（电子发票 PDF/图片，挂在开票记录上）：文件名/存储路径/大小，未上传为空。</summary>
     public string? InvoiceFileName { get; set; }
     public string? InvoiceStoredPath { get; set; }
