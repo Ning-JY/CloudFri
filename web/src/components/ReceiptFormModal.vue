@@ -31,7 +31,7 @@ const allocSum = computed(() => selectedProjects.value.reduce((n, pid) => n + (N
 const anyFilled = computed(() => selectedProjects.value.some(pid => Number(allocAmounts.value[pid]) > 0))
 const allFilled = computed(() => selectedProjects.value.length > 0 && selectedProjects.value.every(pid => Number(allocAmounts.value[pid]) > 0))
 const allocState = computed(() => {
-  if (!selectedProjects.value.length || !anyFilled.value) return { ok: true, text: '分摊都不填：整票只挂合同、不分到项目，之后可在编辑里补分摊' }
+  if (!selectedProjects.value.length || !anyFilled.value) return { ok: true, text: '分摊都不填：整票只挂合同，项目详情仍关联这张票（分摊显示未填），之后可在编辑里补分摊' }
   if (!allFilled.value) return { ok: false, text: '分摊要么都不填，要么每个选中项目都填' }
   const diff = (f.value.amount || 0) - allocSum.value
   return Math.abs(diff) < 0.01
@@ -119,9 +119,10 @@ async function save() {
   if (!f.value.date || !f.value.amount) { message.warning('请填写开票日期和开票金额'); return }
   if (!f.value.contractId) { message.warning('请选择所属合同（不选合同不能开票）'); return }
   if (!allocState.value.ok) { message.warning(allocState.value.text); return }
-  const allocations = anyFilled.value
-    ? selectedProjects.value.map(pid => ({ projectId: pid, amount: Number(allocAmounts.value[pid]) }))
-    : []
+  const allocations = selectedProjects.value.map(pid => ({
+    projectId: pid,
+    amount: anyFilled.value ? Number(allocAmounts.value[pid]) : null
+  }))
   const payload = {
     date: f.value.date, amount: f.value.amount, method: f.value.method,
     handler: f.value.handler, note: f.value.note, contractId: f.value.contractId,

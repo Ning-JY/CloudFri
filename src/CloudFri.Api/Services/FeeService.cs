@@ -51,7 +51,7 @@ public class FeeService
         var projects = await _db.Projects.Select(p => new { p.Id, p.Code, p.Name, p.Client, p.Status, p.Fee }).ToListAsync();
         var allocs = await (from a in _db.ReceiptAllocations
                             join r in _db.Receipts on a.ReceiptId equals r.Id
-                            select new { a.ProjectId, a.Amount, r.ContractId, r.IsReceived }).ToListAsync();
+                            select new { a.ProjectId, Amount = a.Amount ?? 0, r.ContractId, r.IsReceived }).ToListAsync();
         object ProjRow(dynamic p, int? contractId) => new
         {
             p.Id, p.Code, p.Name, p.Client, p.Status, p.Fee,
@@ -66,10 +66,8 @@ public class FeeService
             pids.ForEach(id => linkedProjectIds.Add(id));
             var ps = projects.Where(p => pids.Contains(p.Id)).Select(p => ProjRow(p, c.Id)).ToList();
             // 合同已开票/已收按整票计（含未分摊的票），项目行只计分摊部分，差额即未分摊
-            var cInvoiced = allocs.Where(a => a.ContractId == c.Id).Sum(a => a.Amount)
-                + await _db.Receipts.Where(r => r.ContractId == c.Id && !_db.ReceiptAllocations.Any(a => a.ReceiptId == r.Id)).SumAsync(r => (decimal?)r.Amount) ?? 0;
-            var cReceived = allocs.Where(a => a.ContractId == c.Id && a.IsReceived).Sum(a => a.Amount)
-                + await _db.Receipts.Where(r => r.ContractId == c.Id && r.IsReceived && !_db.ReceiptAllocations.Any(a => a.ReceiptId == r.Id)).SumAsync(r => (decimal?)r.Amount) ?? 0;
+            var cInvoiced = await _db.Receipts.Where(r => r.ContractId == c.Id).SumAsync(r => (decimal?)r.Amount) ?? 0;
+            var cReceived = await _db.Receipts.Where(r => r.ContractId == c.Id && r.IsReceived).SumAsync(r => (decimal?)r.Amount) ?? 0;
             rows.Add(new
             {
                 c.Id, c.No, c.Name, c.PartyA, c.Amount,

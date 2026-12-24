@@ -120,7 +120,7 @@ public class ProjectService
                               select new
                               {
                                   r.Id, r.Date, r.Amount, r.Method, r.Handler, r.Note, r.ContractId, r.InvoiceNo, r.Issuer, r.InvoiceFileName, r.IsReceived, r.ReceivedDate,
-                                  AllocAmount = _db.ReceiptAllocations.Where(a => a.ReceiptId == r.Id && a.ProjectId == id).Sum(a => (decimal?)a.Amount) ?? r.Amount,
+                                  AllocAmount = _db.ReceiptAllocations.Where(a => a.ReceiptId == r.Id && a.ProjectId == id).Select(a => a.Amount).FirstOrDefault(),
                                   Allocations = (from a in _db.ReceiptAllocations join pp in _db.Projects on a.ProjectId equals pp.Id
                                                  where a.ReceiptId == r.Id
                                                  select new { a.ProjectId, ProjectCode = pp.Code, ProjectName = pp.Name, a.Amount }).ToList(),
@@ -163,8 +163,8 @@ public class ProjectService
             Seals = seals,
             Contracts = contracts,
             Receipts = receipts,
-            ReceivedTotal = receipts.Where(r => r.IsReceived).Sum(r => r.AllocAmount),
-            InvoicedTotal = receipts.Sum(r => r.AllocAmount),
+            ReceivedTotal = receipts.Where(r => r.IsReceived).Sum(r => r.AllocAmount ?? 0),
+            InvoicedTotal = receipts.Sum(r => r.AllocAmount ?? 0),
             Files = files,
             DeliverableSets = sets,
             Docs = docs,

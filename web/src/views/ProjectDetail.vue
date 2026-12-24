@@ -517,10 +517,9 @@ const RECEIPT_COLUMNS = [
       h(UploadBtn, { size: 'tiny', ghost: true, silent: true, label: r.invoiceFileName ? '重传' : '上传', upload: (f, p) => uploadInvoice(r, f, p), onDone: () => load() })
     ]) },
   { title: thUnit('分摊金额'), titleText: '分摊金额（元）', key: 'amount', width: 170, align: 'right', exportValue: (r) => r.allocAmount ?? r.amount,
-    render: (r) => h('div', [h('div', { class: 'num' }, fmt(r.allocAmount ?? r.amount)),
-      r.allocations && r.allocations.length > 1
-        ? h('div', { class: 'psub', title: r.allocations.map(a => a.projectName + ' ' + fmt(a.amount)).join('；') }, '整票 ' + fmt(r.amount) + ' · 共 ' + r.allocations.length + ' 个项目')
-        : null]) },
+    render: (r) => h('div', [h('div', { class: 'num' }, r.allocAmount == null ? '未填' : fmt(r.allocAmount)),
+      h('div', { class: 'psub', title: (r.allocations || []).map(a => a.projectName + ' ' + (a.amount == null ? '未填' : fmt(a.amount))).join('；') },
+        '整票 ' + fmt(r.amount) + (r.allocations && r.allocations.length > 1 ? ' · 共 ' + r.allocations.length + ' 个项目' : ''))]) },
   { title: '状态', key: 'isReceived', width: 148, exportValue: (r) => r.isReceived ? '已收款 · ' + (r.receivedDate || '') : '已开票 · 待收款', render: (r) => r.isReceived
       ? h(NTag, { size: 'small', type: 'success', bordered: false }, () => '已收款 · ' + (r.receivedDate || ''))
       : h(NTag, { size: 'small', type: 'warning', bordered: false }, () => '已开票 · 待收款') },

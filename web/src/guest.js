@@ -102,7 +102,7 @@ function projectDetail(p) {
   const receipts = db.receipts.filter(r => allocsOf(r).some(a => a.projectId === p.id)).map(r => {
     const c = r.contractId ? contractOf(r.contractId) : null
     return { id: r.id, date: r.date, amount: r.amount, method: r.method, handler: r.handler, note: r.note, contractId: r.contractId, invoiceNo: r.invoiceNo, issuer: r.issuer ?? null, invoiceFileName: r.invoiceFileName ?? null, isReceived: r.isReceived, receivedDate: r.receivedDate, contractNo: c?.no ?? null, contractName: c?.name ?? null,
-      allocAmount: sum(allocsOf(r).filter(a => a.projectId === p.id), a => a.amount),
+      allocAmount: allocsOf(r).find(a => a.projectId === p.id)?.amount ?? null,
       allocations: allocsOf(r).map(a => { const ap = projectOf(a.projectId); return { projectId: a.projectId, projectCode: ap?.code ?? '', projectName: ap?.name ?? '', amount: a.amount } }) }
   })
   const files = db.files.filter(f => f.projectId === p.id)
@@ -116,8 +116,8 @@ function projectDetail(p) {
       fee: p.fee, description: p.description, createdAt: p.createdAt, updatedAt: p.updatedAt, createdBy: p.createdBy
     },
     team, seals, contracts, receipts,
-    receivedTotal: sum(receipts.filter(r => r.isReceived), r => r.allocAmount),
-    invoicedTotal: sum(receipts, r => r.allocAmount),
+    receivedTotal: sum(receipts.filter(r => r.isReceived), r => r.allocAmount ?? 0),
+    invoicedTotal: sum(receipts, r => r.allocAmount ?? 0),
     files,
     deliverableSets: db.sets.filter(s => s.projectId === p.id).map(s => ({ id: s.id, version: s.version, isFinal: s.isFinal, createdAt: s.createdAt })),
     docs: db.docs.filter(d => d.projectId === p.id),
@@ -137,7 +137,7 @@ function contractListRow(c) {
 const allocsOf = (r) => Array.isArray(r.allocations) ? r.allocations : [{ projectId: r.projectId, amount: r.amount }]
 const allocSumFor = (pid, contractId, receivedOnly) => sum(db.receipts.filter(r =>
   (contractId === undefined || (r.contractId ?? null) === contractId) && (!receivedOnly || r.isReceived)),
-  r => sum(allocsOf(r).filter(a => a.projectId === pid), a => a.amount))
+  r => sum(allocsOf(r).filter(a => a.projectId === pid), a => a.amount ?? 0))
 function feesReceiptRow(r) {
   const p = projectOf(r.projectId)
   const c = r.contractId ? contractOf(r.contractId) : null
@@ -600,8 +600,9 @@ export function guestAdapter(config) {
     const linked = new Set(db.links.map(l => l.projectId))
     const rows = db.contracts.map(c => {
       const ps = db.links.filter(l => l.contractId === c.id).map(l => projectOf(l.projectId)).filter(Boolean).map(p => projRow(p, c.id))
-      const unInv = sum(db.receipts.filter(r => r.contractId === c.id && allocsOf(r).length === 0), r => r.amount)
-      const unRec = sum(db.receipts.filter(r => r.contractId === c.id && r.isReceived && allocsOf(r).length === 0), r => r.amount)
+      const isUnalloc = (r) => allocsOf(r).every(a => a.amount == null)
+      const unInv = sum(db.receipts.filter(r => r.contractId === c.id && isUnalloc(r)), r => r.amount)
+      const unRec = sum(db.receipts.filter(r => r.contractId === c.id && r.isReceived && isUnalloc(r)), r => r.amount)
       return { id: c.id, no: c.no, name: c.name, partyA: c.partyA, amount: c.amount, projectCount: ps.length,
         fee: sum(ps, x => x.fee), invoiced: sum(ps, x => x.invoiced) + unInv, received: sum(ps, x => x.received) + unRec,
         unallocatedInvoiced: unInv, unallocatedReceived: unRec, projects: ps }
