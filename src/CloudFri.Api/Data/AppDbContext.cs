@@ -28,6 +28,8 @@ public class AppDbContext : DbContext
     public DbSet<Department> Departments => Set<Department>();
     public DbSet<MemberDepartment> MemberDepartments => Set<MemberDepartment>();
     public DbSet<MemberCert> MemberCerts => Set<MemberCert>();
+    public DbSet<Bid> Bids => Set<Bid>();
+    public DbSet<BidFile> BidFiles => Set<BidFile>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {

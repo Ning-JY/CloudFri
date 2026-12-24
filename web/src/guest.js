@@ -43,6 +43,8 @@ export function resetGuestDb() {
     contractFiles: [],  // { id, contractId, fileName, sizeBytes, uploadedBy, uploadedAt }
     library: [],        // { id, name, category, format, sizeBytes, uploadedBy, uploadedAt, isPinned, description }
     records: [],        // 流程表单记录
+    bids: [],           // 投标台账
+    bidFiles: [],       // 投标文件 { id, bidId, category, fileName, sizeBytes, uploadedBy, uploadedAt }
     certs: [],          // 成员证件 { id, memberId, category, name, certNo, issueDate, expiryDate, remark, fileName, sizeBytes, uploadedBy, createdAt }
     blobs: new Map()    // 文件内容（内存）：key = kind:id，下载/预览时原样返回
   }
@@ -487,6 +489,63 @@ export function guestAdapter(config) {
   }
   if (/\/files\/(docs\/\d+|deliverables\/\d+)\/parse$/.test(path) || /\/reparse$/.test(path)) {
     return fail(config, 400, '访客模式下不支持造价解析')
+  }
+
+  // ===== 投标台账 =====
+  const bidRow = (b) => ({ ...b, ownerName: memberOf(b.ownerMemberId)?.name || null,
+    fileCount: db.bidFiles.filter(f => f.bidId === b.id).length })
+  if (path === '/bids' && method === 'get') {
+    let rows = db.bids.map(bidRow)
+    if (params.q) { const q = String(params.q); rows = rows.filter(r => r.name.includes(q) || r.client.includes(q) || (r.agency || '').includes(q)) }
+    if (params.status) rows = rows.filter(r => r.status === params.status)
+    if (params.year) rows = rows.filter(r => (r.deadline || r.createdAt || '').startsWith(String(params.year)))
+    const won = db.bids.filter(b => b.status === '已中标').length
+    const decided = db.bids.filter(b => b.status === '已中标' || b.status === '未中标').length
+    return J({ rows: pageOf(rows, params), total: rows.length, summary: {
+      total: db.bids.length, won,
+      winRate: decided ? Math.round(won / decided * 1000) / 10 : null,
+      winAmount: sum(db.bids.filter(b => b.status === '已中标'), b => b.winAmount) } })
+  }
+  if (path === '/bids' && method === 'post') {
+    const b = { id: nid(), ...body, projectId: null, createdAt: new Date().toISOString().slice(0,19).replace('T',' ') }
+    db.bids.push(b); return J({ id: b.id })
+  }
+  if ((m = M(/^\/bids\/(\d+)$/)) && method === 'get') {
+    const b = db.bids.find(x => x.id === +m[1]); if (!b) return notFound(config, '投标记录')
+    return J({ ...bidRow(b), projectCode: projectOf(b.projectId)?.code || null,
+      files: db.bidFiles.filter(f => f.bidId === b.id) })
+  }
+  if ((m = M(/^\/bids\/(\d+)$/)) && method === 'put') {
+    const b = db.bids.find(x => x.id === +m[1]); if (!b) return notFound(config, '投标记录')
+    Object.assign(b, body); return J({ id: b.id })
+  }
+  if ((m = M(/^\/bids\/(\d+)$/)) && method === 'delete') {
+    db.bids = db.bids.filter(x => x.id !== +m[1])
+    db.bidFiles = db.bidFiles.filter(f => f.bidId !== +m[1])
+    return J({ id: +m[1] })
+  }
+  if ((m = M(/^\/bids\/(\d+)\/files$/)) && method === 'post') {
+    const file = body.get('file'); const category = body.get('category')
+    const f = { id: nid(), bidId: +m[1], category, fileName: file.name, sizeBytes: file.size,
+      uploadedBy: '访客', uploadedAt: new Date().toISOString().slice(0,19).replace('T',' ') }
+    db.bidFiles.push(f); db.blobs.set('bidfile:' + f.id, file)
+    return J({ id: f.id, fileName: f.fileName })
+  }
+  if ((m = M(/^\/bids\/(\d+)\/files\/(\d+)\/download$/)) && method === 'get') {
+    const b = db.blobs.get('bidfile:' + m[2]); return b ? J(b) : notFound(config, '文件')
+  }
+  if ((m = M(/^\/bids\/(\d+)\/files\/(\d+)$/)) && method === 'delete') {
+    db.bidFiles = db.bidFiles.filter(f => f.id !== +m[2]); return J({ id: +m[2] })
+  }
+  if ((m = M(/^\/bids\/(\d+)\/generate-project$/)) && method === 'post') {
+    const b = db.bids.find(x => x.id === +m[1]); if (!b) return notFound(config, '投标记录')
+    if (b.status !== '已中标') return fail(config, 400, '只有已中标的投标才能生成项目')
+    if (b.projectId) return fail(config, 400, '已生成过项目，不能重复生成')
+    const p = { id: nid(), code: 'ZJ-' + new Date().getFullYear() + '-' + String(db.projects.length + 1).padStart(3, '0'),
+      name: b.name, client: b.client, bizType: body.bizType, professionalType: body.professionalType || null,
+      status: '编制中', ownerMemberId: b.ownerMemberId, fee: b.winAmount || 0, team: [], seals: [] }
+    db.projects.push(p); b.projectId = p.id
+    return J({ projectId: p.id, code: p.code })
   }
 
   // ===== 合同 =====

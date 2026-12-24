@@ -23,6 +23,7 @@ const NAV = [
     { name: 'home', label: '工作台', path: '/', icon: '<rect x="3" y="3" width="7.5" height="9" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="5.5" rx="1.5"/><rect x="13.5" y="12" width="7.5" height="9" rx="1.5"/><rect x="3" y="15.5" width="7.5" height="5.5" rx="1.5"/>' },
     { name: 'projects', label: '项目台账', path: '/projects', icon: '<path d="M4 6h16M4 12h16M4 18h10"/>' },
     { name: 'contracts', label: '合同台账', path: '/contracts', icon: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>' },
+    { name: 'bids', label: '投标台账', path: '/bids', icon: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>' },
     { name: 'fees', label: '收费台账', path: '/fees', icon: '<circle cx="12" cy="12" r="9"/><path d="M12 7v10M15 9.2c-.6-1-1.7-1.4-3-1.4-1.7 0-3 .9-3 2.2 0 2.9 6 1.5 6 4.1 0 1.3-1.3 2.1-3 2.1-1.4 0-2.6-.6-3.2-1.6"/>' }
   ] },
   { group: '办公', items: [
@@ -42,6 +43,7 @@ const NAV = [
 
 const activeName = computed(() => {
   if (route.name === 'project-detail' || route.name === 'gcfx') return 'projects'
+  if (route.name === 'bid-detail') return 'bids'
   return route.name
 })
 // 基础设置仅管理员：非管理员不渲染该菜单（路由层另有拦截）

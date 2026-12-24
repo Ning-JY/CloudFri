@@ -45,6 +45,7 @@ builder.Services.AddScoped<ContractService>();
 builder.Services.AddScoped<FeeService>();
 builder.Services.AddScoped<ProjectFileService>();
 builder.Services.AddScoped<LibraryService>();
+builder.Services.AddScoped<BidService>();
 builder.Services.AddHostedService<ScanInboxService>();
 
 // multipart 表单解析上限：默认仅 128MB，与上传接口的 RequestSizeLimit(300/500MB) 不匹配，
