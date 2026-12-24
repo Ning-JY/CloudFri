@@ -791,6 +791,32 @@ namespace CloudFri.Api.Data.Migrations
                     b.ToTable("Receipts");
                 });
 
+            modelBuilder.Entity("CloudFri.Api.Entities.ReceiptAllocation", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ReceiptId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReceiptId", "ProjectId")
+                        .IsUnique();
+
+                    b.ToTable("ReceiptAllocations");
+                });
+
             modelBuilder.Entity("CloudFri.Api.Entities.User", b =>
                 {
                     b.Property<int>("Id")

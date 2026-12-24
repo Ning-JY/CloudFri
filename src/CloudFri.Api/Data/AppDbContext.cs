@@ -15,6 +15,7 @@ public class AppDbContext : DbContext
     public DbSet<Contract> Contracts => Set<Contract>();
     public DbSet<ProjectContract> ProjectContracts => Set<ProjectContract>();
     public DbSet<Receipt> Receipts => Set<Receipt>();
+    public DbSet<ReceiptAllocation> ReceiptAllocations => Set<ReceiptAllocation>();
     public DbSet<ContractFile> ContractFiles => Set<ContractFile>();
     public DbSet<ProjectFile> ProjectFiles => Set<ProjectFile>();
     public DbSet<DeliverableSet> DeliverableSets => Set<DeliverableSet>();
@@ -45,6 +46,8 @@ public class AppDbContext : DbContext
         b.Entity<ProjectMember>().Property(x => x.Share).HasPrecision(6, 2);
         b.Entity<Contract>().Property(x => x.Amount).HasPrecision(18, 2);
         b.Entity<Receipt>().Property(x => x.Amount).HasPrecision(18, 2);
+        b.Entity<ReceiptAllocation>().Property(x => x.Amount).HasPrecision(18, 2);
+        b.Entity<ReceiptAllocation>().HasIndex(x => new { x.ReceiptId, x.ProjectId }).IsUnique();
         b.Entity<GcfxParse>().Property(x => x.TotalAmount).HasPrecision(18, 2);
     }
 }

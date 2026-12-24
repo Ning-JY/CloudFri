@@ -17,10 +17,18 @@ public class FeeService
             .Select(p => new
             {
                 p.Id, p.Code, p.Name, p.Client, p.Status, p.Fee,
-                Received = _db.Receipts.Where(r => r.ProjectId == p.Id && r.IsReceived).Sum(r => (decimal?)r.Amount) ?? 0,
-                Invoiced = _db.Receipts.Where(r => r.ProjectId == p.Id).Sum(r => (decimal?)r.Amount) ?? 0,
-                LastReceiptDate = _db.Receipts.Where(r => r.ProjectId == p.Id).Max(r => (DateOnly?)r.Date),
-                ReceiptCount = _db.Receipts.Count(r => r.ProjectId == p.Id)
+                // 已开票/已收按分摊归集（一张票可分摊多项目）
+                Received = (from a in _db.ReceiptAllocations join r in _db.Receipts on a.ReceiptId equals r.Id
+                            where a.ProjectId == p.Id && r.IsReceived select (decimal?)a.Amount).Sum() ?? 0,
+                Invoiced = (from a in _db.ReceiptAllocations join r in _db.Receipts on a.ReceiptId equals r.Id
+                            where a.ProjectId == p.Id select (decimal?)a.Amount).Sum() ?? 0,
+                LastReceiptDate = (from a in _db.ReceiptAllocations join r in _db.Receipts on a.ReceiptId equals r.Id
+                                   where a.ProjectId == p.Id select (DateOnly?)r.Date).Max(),
+                ReceiptCount = _db.ReceiptAllocations.Count(a => a.ProjectId == p.Id),
+                ContractNo = (from pc in _db.ProjectContracts join c in _db.Contracts on pc.ContractId equals c.Id
+                              where pc.ProjectId == p.Id orderby pc.IsPrimary descending select c.No).FirstOrDefault(),
+                ContractName = (from pc in _db.ProjectContracts join c in _db.Contracts on pc.ContractId equals c.Id
+                                where pc.ProjectId == p.Id orderby pc.IsPrimary descending select c.Name).FirstOrDefault()
             }).ToListAsync();
         var totals = new
         {
@@ -33,6 +41,54 @@ public class FeeService
         return new { rows, totals, total = all.Count };
     }
 
+    /// <summary>收费台账按合同维度：每合同一行，展开看关联项目分摊（应收=项目咨询费，
+    /// 已开票/已收按分摊且票据指定了本合同归集）；未关联合同的项目归入一行。</summary>
+    public async Task<object> ByContractAsync()
+    {
+        var contracts = await _db.Contracts.OrderByDescending(c => c.SignDate).ThenByDescending(c => c.Id)
+            .Select(c => new { c.Id, c.No, c.Name, c.PartyA, c.Amount }).ToListAsync();
+        var links = await _db.ProjectContracts.ToListAsync();
+        var projects = await _db.Projects.Select(p => new { p.Id, p.Code, p.Name, p.Client, p.Status, p.Fee }).ToListAsync();
+        var allocs = await (from a in _db.ReceiptAllocations
+                            join r in _db.Receipts on a.ReceiptId equals r.Id
+                            select new { a.ProjectId, a.Amount, r.ContractId, r.IsReceived }).ToListAsync();
+        object ProjRow(dynamic p, int? contractId) => new
+        {
+            p.Id, p.Code, p.Name, p.Client, p.Status, p.Fee,
+            Invoiced = allocs.Where(a => a.ProjectId == p.Id && a.ContractId == contractId).Sum(a => a.Amount),
+            Received = allocs.Where(a => a.ProjectId == p.Id && a.ContractId == contractId && a.IsReceived).Sum(a => a.Amount)
+        };
+        var rows = new List<object>();
+        var linkedProjectIds = new HashSet<int>();
+        foreach (var c in contracts)
+        {
+            var pids = links.Where(l => l.ContractId == c.Id).Select(l => l.ProjectId).ToList();
+            pids.ForEach(id => linkedProjectIds.Add(id));
+            var ps = projects.Where(p => pids.Contains(p.Id)).Select(p => ProjRow(p, c.Id)).ToList();
+            rows.Add(new
+            {
+                c.Id, c.No, c.Name, c.PartyA, c.Amount,
+                ProjectCount = ps.Count,
+                Fee = ps.Sum(x => (decimal)((dynamic)x).Fee),
+                Invoiced = ps.Sum(x => (decimal)((dynamic)x).Invoiced),
+                Received = ps.Sum(x => (decimal)((dynamic)x).Received),
+                Projects = ps
+            });
+        }
+        var unlinked = projects.Where(p => !linkedProjectIds.Contains(p.Id)).Select(p => ProjRow(p, null)).ToList();
+        if (unlinked.Count > 0)
+            rows.Add(new
+            {
+                Id = (int?)null, No = (string?)null, Name = "未关联合同", PartyA = (string?)null, Amount = (decimal?)null,
+                ProjectCount = unlinked.Count,
+                Fee = unlinked.Sum(x => (decimal)((dynamic)x).Fee),
+                Invoiced = unlinked.Sum(x => (decimal)((dynamic)x).Invoiced),
+                Received = unlinked.Sum(x => (decimal)((dynamic)x).Received),
+                Projects = unlinked
+            });
+        return new { rows };
+    }
+
     /// <summary>收款明细多维查看：可按项目、按合同筛选，或按项目名/合同号搜索。</summary>
     public async Task<object> ReceiptsAsync(int? projectId = null, int? contractId = null, string? q = null, int page = 1, int pageSize = 15)
     {
@@ -42,7 +98,7 @@ public class FeeService
                     join c in _db.Contracts on r.ContractId equals c.Id into gj
                     from c in gj.DefaultIfEmpty()
                     select new { r, p, c };
-        if (projectId != null) query = query.Where(x => x.r.ProjectId == projectId.Value);
+        if (projectId != null) query = query.Where(x => _db.ReceiptAllocations.Any(a => a.ReceiptId == x.r.Id && a.ProjectId == projectId.Value));
         if (contractId != null) query = query.Where(x => x.r.ContractId == contractId.Value);
         if (!string.IsNullOrWhiteSpace(q))
             query = query.Where(x => x.p.Name.Contains(q) || x.p.Code.Contains(q)
@@ -57,7 +113,19 @@ public class FeeService
                 ContractName = x.c != null ? x.c.Name : null
             }).ToListAsync();
         // 合计（total/receivedTotal/count）按筛选后全量算，rows 只回当前页
-        var rows = allRows.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+        var pageRows = allRows.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+        var pageIds = pageRows.Select(x => x.Id).ToList();
+        var allocMap = (await (from a in _db.ReceiptAllocations
+                               join p in _db.Projects on a.ProjectId equals p.Id
+                               where pageIds.Contains(a.ReceiptId)
+                               select new { a.ReceiptId, a.ProjectId, ProjectCode = p.Code, ProjectName = p.Name, a.Amount })
+                        .ToListAsync()).GroupBy(a => a.ReceiptId).ToDictionary(g => g.Key, g => g.ToList());
+        var rows = pageRows.Select(x => new
+        {
+            x.Id, x.Date, x.Amount, x.Method, x.Handler, x.Note, x.InvoiceNo, x.InvoiceFileName, x.IsReceived, x.ReceivedDate,
+            x.ProjectId, x.ProjectCode, x.ProjectName, x.ContractId, x.ContractNo, x.ContractName,
+            Allocations = allocMap.TryGetValue(x.Id, out var al) ? al : null
+        }).ToList();
         return new { rows, total = allRows.Sum(x => x.Amount), receivedTotal = allRows.Where(x => x.IsReceived).Sum(x => x.Amount), count = allRows.Count };
     }
 }

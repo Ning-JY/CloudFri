@@ -99,9 +99,11 @@ function projectDetail(p) {
       files: db.contractFiles.filter(f => f.contractId === c.id).map(f => ({ id: f.id, fileName: f.fileName, sizeBytes: f.sizeBytes, uploadedAt: f.uploadedAt }))
     }
   }).filter(Boolean)
-  const receipts = db.receipts.filter(r => r.projectId === p.id).map(r => {
+  const receipts = db.receipts.filter(r => allocsOf(r).some(a => a.projectId === p.id)).map(r => {
     const c = r.contractId ? contractOf(r.contractId) : null
-    return { id: r.id, date: r.date, amount: r.amount, method: r.method, handler: r.handler, note: r.note, contractId: r.contractId, invoiceNo: r.invoiceNo, invoiceFileName: r.invoiceFileName ?? null, isReceived: r.isReceived, receivedDate: r.receivedDate, contractNo: c?.no ?? null, contractName: c?.name ?? null }
+    return { id: r.id, date: r.date, amount: r.amount, method: r.method, handler: r.handler, note: r.note, contractId: r.contractId, invoiceNo: r.invoiceNo, invoiceFileName: r.invoiceFileName ?? null, isReceived: r.isReceived, receivedDate: r.receivedDate, contractNo: c?.no ?? null, contractName: c?.name ?? null,
+      allocAmount: sum(allocsOf(r).filter(a => a.projectId === p.id), a => a.amount),
+      allocations: allocsOf(r).map(a => { const ap = projectOf(a.projectId); return { projectId: a.projectId, projectCode: ap?.code ?? '', projectName: ap?.name ?? '', amount: a.amount } }) }
   })
   const files = db.files.filter(f => f.projectId === p.id)
   return {
@@ -114,8 +116,8 @@ function projectDetail(p) {
       fee: p.fee, description: p.description, createdAt: p.createdAt, updatedAt: p.updatedAt, createdBy: p.createdBy
     },
     team, seals, contracts, receipts,
-    receivedTotal: sum(receipts.filter(r => r.isReceived), r => r.amount),
-    invoicedTotal: sum(receipts, r => r.amount),
+    receivedTotal: sum(receipts.filter(r => r.isReceived), r => r.allocAmount),
+    invoicedTotal: sum(receipts, r => r.allocAmount),
     files,
     deliverableSets: db.sets.filter(s => s.projectId === p.id).map(s => ({ id: s.id, version: s.version, isFinal: s.isFinal, createdAt: s.createdAt })),
     docs: db.docs.filter(d => d.projectId === p.id),
@@ -132,6 +134,10 @@ function contractListRow(c) {
     projects: links.map(l => projectOf(l.projectId)?.name).filter(Boolean)
   }
 }
+const allocsOf = (r) => (r.allocations && r.allocations.length) ? r.allocations : [{ projectId: r.projectId, amount: r.amount }]
+const allocSumFor = (pid, contractId, receivedOnly) => sum(db.receipts.filter(r =>
+  (contractId === undefined || (r.contractId ?? null) === contractId) && (!receivedOnly || r.isReceived)),
+  r => sum(allocsOf(r).filter(a => a.projectId === pid), a => a.amount))
 function feesReceiptRow(r) {
   const p = projectOf(r.projectId)
   const c = r.contractId ? contractOf(r.contractId) : null
@@ -139,7 +145,8 @@ function feesReceiptRow(r) {
     id: r.id, date: r.date, amount: r.amount, method: r.method, handler: r.handler, note: r.note,
     invoiceNo: r.invoiceNo, invoiceFileName: r.invoiceFileName ?? null, isReceived: r.isReceived, receivedDate: r.receivedDate,
     projectId: r.projectId, projectCode: p?.code ?? '', projectName: p?.name ?? '',
-    contractId: r.contractId, contractNo: c?.no ?? null, contractName: c?.name ?? null
+    contractId: r.contractId, contractNo: c?.no ?? null, contractName: c?.name ?? null,
+    allocations: allocsOf(r).map(a => { const ap = projectOf(a.projectId); return { projectId: a.projectId, projectCode: ap?.code ?? '', projectName: ap?.name ?? '', amount: a.amount } })
   }
 }
 function dashboard() {
@@ -571,20 +578,37 @@ export function guestAdapter(config) {
   // ===== 收费台账 =====
   if (path === '/fees' && method === 'get') {
     const rows = db.projects.map(p => {
-      const recs = db.receipts.filter(r => r.projectId === p.id)
+      const recs = db.receipts.filter(r => allocsOf(r).some(a => a.projectId === p.id))
+      const link = db.links.filter(l => l.projectId === p.id).sort((a, b) => (b.isPrimary ? 1 : 0) - (a.isPrimary ? 1 : 0))[0]
+      const c = link ? contractOf(link.contractId) : null
       return {
         id: p.id, code: p.code, name: p.name, client: p.client, status: p.status, fee: p.fee,
-        received: sum(recs.filter(r => r.isReceived), r => r.amount),
-        invoiced: sum(recs, r => r.amount),
+        received: allocSumFor(p.id, undefined, true),
+        invoiced: allocSumFor(p.id, undefined, false),
         lastReceiptDate: recs.length ? recs.map(r => r.date).sort().slice(-1)[0] : null,
-        receiptCount: recs.length
+        receiptCount: recs.length,
+        contractNo: c?.no ?? null, contractName: c?.name ?? null
       }
     })
     return J({ rows: pageOf(rows, params), total: rows.length, totals: { feeTotal: sum(rows, r => r.fee), receivedTotal: sum(rows, r => r.received), invoicedTotal: sum(rows, r => r.invoiced), projectCount: rows.length } })
   }
+  if (path === '/fees/by-contract' && method === 'get') {
+    const projRow = (p, cid) => ({ id: p.id, code: p.code, name: p.name, client: p.client, status: p.status, fee: p.fee,
+      invoiced: allocSumFor(p.id, cid, false), received: allocSumFor(p.id, cid, true) })
+    const linked = new Set(db.links.map(l => l.projectId))
+    const rows = db.contracts.map(c => {
+      const ps = db.links.filter(l => l.contractId === c.id).map(l => projectOf(l.projectId)).filter(Boolean).map(p => projRow(p, c.id))
+      return { id: c.id, no: c.no, name: c.name, partyA: c.partyA, amount: c.amount, projectCount: ps.length,
+        fee: sum(ps, x => x.fee), invoiced: sum(ps, x => x.invoiced), received: sum(ps, x => x.received), projects: ps }
+    })
+    const un = db.projects.filter(p => !linked.has(p.id)).map(p => projRow(p, null))
+    if (un.length) rows.push({ id: null, no: null, name: '未关联合同', partyA: null, amount: null, projectCount: un.length,
+      fee: sum(un, x => x.fee), invoiced: sum(un, x => x.invoiced), received: sum(un, x => x.received), projects: un })
+    return J({ rows })
+  }
   if (path === '/fees/receipts' && method === 'get') {
     let rows = db.receipts.map(feesReceiptRow)
-    if (params.projectId) rows = rows.filter(r => r.projectId === +params.projectId)
+    if (params.projectId) rows = rows.filter(r => (r.allocations || []).some(a => a.projectId === +params.projectId))
     if (params.contractId) rows = rows.filter(r => r.contractId === +params.contractId)
     if (params.q) { const q = String(params.q); rows = rows.filter(r => r.projectName.includes(q) || r.projectCode.includes(q) || (r.contractNo || '').includes(q) || (r.contractName || '').includes(q)) }
     rows.sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id - a.id)

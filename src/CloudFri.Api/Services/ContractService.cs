@@ -55,9 +55,9 @@ public class ContractService
                               {
                                   p.Id, p.Code, p.Name, p.Client, p.BizType, p.Status, p.Fee,
                                   pc.IsPrimary,
-                                  ReceivedTotal = _db.Receipts.Where(r => r.ProjectId == p.Id && r.IsReceived).Sum(r => (decimal?)r.Amount) ?? 0,
-                                  ContractReceived = _db.Receipts.Where(r => r.ProjectId == p.Id && r.ContractId == id && r.IsReceived).Sum(r => (decimal?)r.Amount) ?? 0,
-                                  ContractInvoiced = _db.Receipts.Where(r => r.ProjectId == p.Id && r.ContractId == id).Sum(r => (decimal?)r.Amount) ?? 0
+                                  ReceivedTotal = (from a in _db.ReceiptAllocations join r in _db.Receipts on a.ReceiptId equals r.Id where a.ProjectId == p.Id && r.IsReceived select (decimal?)a.Amount).Sum() ?? 0,
+                                  ContractReceived = (from a in _db.ReceiptAllocations join r in _db.Receipts on a.ReceiptId equals r.Id where a.ProjectId == p.Id && r.ContractId == id && r.IsReceived select (decimal?)a.Amount).Sum() ?? 0,
+                                  ContractInvoiced = (from a in _db.ReceiptAllocations join r in _db.Receipts on a.ReceiptId equals r.Id where a.ProjectId == p.Id && r.ContractId == id select (decimal?)a.Amount).Sum() ?? 0
                               }).ToListAsync();
 
         var receipts = await (from r in _db.Receipts

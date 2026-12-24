@@ -7,6 +7,7 @@ import api, { errMsg, getAll } from '../api'
 import { fmt, fmtSize, avatarFor, cutRate, fileKind, todayStr, iconBtn, thUnit } from '../utils'
 import PreviewModal from '../components/PreviewModal.vue'
 import ReceiptEditModal from '../components/ReceiptEditModal.vue'
+import AllocEditor from '../components/AllocEditor.vue'
 import GcfxPanel from '../components/GcfxPanel.vue'
 import { useDicts } from '../stores/dicts'
 import TableTools from '../components/TableTools.vue'
@@ -458,14 +459,18 @@ async function unlink(contractId) {
 // 开票 / 确认收款两段式（v1.1）：先登记开票（发票号+开票日期），钱到账后再确认收款
 const showReceipt = ref(false)
 const rf = ref({ date: todayStr(), amount: null, method: '银行转账', handler: '', note: '', contractId: null, invoiceNo: '' })
-function openReceipt() {
+const rfAllocations = ref([])
+const allProjects = ref([])
+async function openReceipt() {
   rf.value = { date: todayStr(), amount: null, method: '银行转账', handler: '', note: '', contractId: null, invoiceNo: '' }
+  rfAllocations.value = [{ projectId: id, amount: null }]
+  if (!allProjects.value.length) { try { allProjects.value = await getAll('/projects') } catch {} }
   showReceipt.value = true
 }
 async function addReceipt() {
   if (!rf.value.date || !rf.value.amount) { message.warning('请填写开票日期和金额'); return }
   try {
-    await api.post(`/projects/${id}/receipts`, rf.value)
+    await api.post(`/projects/${id}/receipts`, { ...rf.value, allocations: rfAllocations.value.filter(a => a.projectId && a.amount > 0) })
     message.success('开票已登记（待收款）')
     showReceipt.value = false
     await load()
@@ -530,7 +535,11 @@ const RECEIPT_COLUMNS = [
       r.invoiceFileName ? iconBtn('download', 'slate', '下载发票', () => downloadInvoice(r)) : null,
       h(UploadBtn, { size: 'tiny', ghost: true, silent: true, label: r.invoiceFileName ? '重传' : '上传', upload: (f, p) => uploadInvoice(r, f, p), onDone: () => load() })
     ]) },
-  { title: thUnit('金额'), titleText: '金额（元）', key: 'amount', align: 'right', render: (r) => fmt(r.amount) },
+  { title: thUnit('分摊金额'), titleText: '分摊金额（元）', key: 'amount', width: 170, align: 'right', exportValue: (r) => r.allocAmount ?? r.amount,
+    render: (r) => h('div', [h('div', { class: 'num' }, fmt(r.allocAmount ?? r.amount)),
+      r.allocations && r.allocations.length > 1
+        ? h('div', { class: 'psub', title: r.allocations.map(a => a.projectName + ' ' + fmt(a.amount)).join('；') }, '整票 ' + fmt(r.amount) + ' · 共 ' + r.allocations.length + ' 个项目')
+        : null]) },
   { title: '状态', key: 'isReceived', width: 148, exportValue: (r) => r.isReceived ? '已收款 · ' + (r.receivedDate || '') : '已开票 · 待收款', render: (r) => r.isReceived
       ? h(NTag, { size: 'small', type: 'success', bordered: false }, () => '已收款 · ' + (r.receivedDate || ''))
       : h(NTag, { size: 'small', type: 'warning', bordered: false }, () => '已开票 · 待收款') },
@@ -924,11 +933,14 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
     </n-modal>
 
     <!-- 新增开票（登记发票，确认收款是后续第二步） -->
-    <n-modal v-model:show="showReceipt" preset="card" title="新增开票" style="width:480px;border-radius:16px">
+    <n-modal v-model:show="showReceipt" preset="card" title="新增开票" style="width:560px;border-radius:16px">
       <n-form label-placement="top">
         <n-form-item label="开票日期"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="rf.date" value-format="yyyy-MM-dd" type="date" style="width:100%" /></n-form-item>
         <n-form-item label="发票号"><n-input v-model:value="rf.invoiceNo" placeholder="发票号码（可后补）" /></n-form-item>
-        <n-form-item label="金额（元）"><n-input-number v-model:value="rf.amount" :min="0" style="width:100%"  :precision="2"/></n-form-item>
+        <n-form-item label="整票金额（元）"><n-input-number v-model:value="rf.amount" :min="0" style="width:100%"  :precision="2"/></n-form-item>
+        <n-form-item label="项目分摊（一张票可分摊多个项目，合计须等于整票金额）">
+          <AllocEditor v-model="rfAllocations" :projects="allProjects" :total="rf.amount" />
+        </n-form-item>
         <n-form-item label="所属合同（可选）">
           <n-select v-model:value="rf.contractId" clearable :options="d.contracts.map(c => ({ label: c.no + ' · ' + c.name, value: c.id }))" placeholder="未指定合同" />
         </n-form-item>

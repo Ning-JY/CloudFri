@@ -1,10 +1,11 @@
 <script setup>
 import { ref, watch } from 'vue'
 import { useMessage } from 'naive-ui'
-import api, { errMsg } from '../api'
+import api, { errMsg, getAll } from '../api'
 import { todayStr } from '../utils'
 import UploadBtn from './UploadBtn.vue'
 import PreviewModal from './PreviewModal.vue'
+import AllocEditor from './AllocEditor.vue'
 
 // 开票记录编辑弹窗（收费台账与项目详情共用同一组件，别再各写一套）：
 // 改开票日期/发票号/金额/所属合同/方式/经办人/备注，以及收款状态与到账日期。
@@ -19,6 +20,8 @@ const emit = defineEmits(['update:show', 'saved'])
 const message = useMessage()
 const f = ref({})
 const contracts = ref([])
+const allProjects = ref([])
+const allocations = ref([])
 const previewRef = ref(null)
 const invName = ref(null)
 const pidOf = () => props.projectId ?? props.receipt?.projectId
@@ -33,6 +36,10 @@ watch(() => props.show, async (v) => {
     isReceived: !!r.isReceived, receivedDate: r.receivedDate || todayStr()
   }
   invName.value = r.invoiceFileName || null
+  allocations.value = (r.allocations && r.allocations.length)
+    ? r.allocations.map(a => ({ projectId: a.projectId, amount: a.amount }))
+    : [{ projectId: r.projectId, amount: r.amount }]
+  if (!allProjects.value.length) { try { allProjects.value = await getAll('/projects') } catch {} }
   contracts.value = []
   const pid = props.projectId ?? r.projectId
   if (pid) {
@@ -85,7 +92,8 @@ async function save() {
       handler: f.value.handler, note: f.value.note,
       contractId: f.value.contractId, invoiceNo: f.value.invoiceNo || null,
       isReceived: f.value.isReceived,
-      receivedDate: f.value.isReceived ? f.value.receivedDate : null
+      receivedDate: f.value.isReceived ? f.value.receivedDate : null,
+      allocations: allocations.value.filter(a => a.projectId && a.amount > 0)
     })
     message.success('已保存修改')
     emit('update:show', false)
@@ -95,7 +103,7 @@ async function save() {
 </script>
 
 <template>
-  <n-modal :show="show" @update:show="(v) => emit('update:show', v)" preset="card" title="编辑开票" style="width:480px;border-radius:16px">
+  <n-modal :show="show" @update:show="(v) => emit('update:show', v)" preset="card" title="编辑开票" style="width:560px;border-radius:16px">
     <n-form label-placement="top">
       <n-form-item v-if="projectLabel" label="项目"><n-input :value="projectLabel" disabled /></n-form-item>
       <n-form-item label="开票日期"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="f.date" value-format="yyyy-MM-dd" type="date" style="width:100%" /></n-form-item>
@@ -110,6 +118,9 @@ async function save() {
         <UploadBtn v-else label="上传发票文件（PDF / 图片）" silent :upload="uploadInvoice" @done="onInvoiceDone" />
       </n-form-item>
       <n-form-item label="金额（元）"><n-input-number v-model:value="f.amount" :min="0" style="width:100%"  :precision="2"/></n-form-item>
+      <n-form-item label="项目分摊（一张票可分摊多个项目，合计须等于整票金额）">
+        <AllocEditor v-model="allocations" :projects="allProjects" :total="f.amount" />
+      </n-form-item>
       <n-form-item label="所属合同（可选）">
         <n-select v-model:value="f.contractId" clearable :options="contracts.map(c => ({ label: c.no + ' · ' + c.name, value: c.id }))" placeholder="未指定合同" />
       </n-form-item>
