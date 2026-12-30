@@ -143,7 +143,7 @@ async function generate() {
       </DropZone>
     </div>
 
-    <n-modal v-model:show="showEdit" preset="card" title="编辑投标" style="width:640px;max-width:94vw">
+    <n-modal :mask-closable="false" v-model:show="showEdit" preset="card" title="编辑投标" style="width:640px;max-width:94vw">
       <n-form label-placement="left" label-width="96">
         <n-form-item label="项目名称"><n-input v-model:value="ef.name" /></n-form-item>
         <n-form-item label="招标人"><n-input v-model:value="ef.client" /></n-form-item>
@@ -167,7 +167,7 @@ async function generate() {
       </template>
     </n-modal>
 
-    <n-modal v-model:show="showGen" preset="card" title="一键生成项目" style="width:480px;max-width:94vw">
+    <n-modal :mask-closable="false" v-model:show="showGen" preset="card" title="一键生成项目" style="width:480px;max-width:94vw">
       <p class="small" style="margin-top:0">按投标信息预填：项目名称、招标人（甲方）、中标金额（{{ fmt(bid.winAmount) }} 元，作咨询费）带入新项目，状态「编制中」。投标文件不自动搬过去。</p>
       <n-form label-placement="left" label-width="96">
         <n-form-item label="业务类型"><n-select v-model:value="gen.bizType" :options="dicts.names('BizType').map(s => ({ label: s, value: s }))" /></n-form-item>

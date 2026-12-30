@@ -148,7 +148,7 @@ const columns = [
       <div v-if="!filteredRecords.length" class="faint" style="text-align:center;padding:22px">暂无填写记录</div>
     </div>
 
-    <n-modal v-model:show="showForm" preset="card" :title="curTpl ? curTpl.name + (mode === 'view' ? ' · 查看' : curRecord ? ' · 编辑' : ' · 填写') : '表单'" style="width:680px;border-radius:16px">
+    <n-modal :mask-closable="false" v-model:show="showForm" preset="card" :title="curTpl ? curTpl.name + (mode === 'view' ? ' · 查看' : curRecord ? ' · 编辑' : ' · 填写') : '表单'" style="width:680px;border-radius:16px">
       <div v-if="mode === 'fill' && curTpl">
         <n-form label-placement="top">
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 14px">

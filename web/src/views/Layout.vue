@@ -138,7 +138,7 @@ const today = new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: '
     </div>
    </div>
 
-    <n-modal v-model:show="showLog" preset="card" title="历史版本更新记录" style="width:620px;max-width:94vw;border-radius:16px">
+    <n-modal :mask-closable="false" v-model:show="showLog" preset="card" title="历史版本更新记录" style="width:620px;max-width:94vw;border-radius:16px">
       <div style="max-height:62vh;overflow:auto;padding-right:4px">
         <div v-for="(e, i) in CHANGELOG" :key="e.version" :style="i ? 'margin-top:20px;padding-top:16px;border-top:1px solid var(--line-soft)' : ''">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -157,7 +157,7 @@ const today = new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: '
       </template>
     </n-modal>
 
-    <n-modal v-model:show="showPwd" preset="card" title="修改密码" style="width:420px;border-radius:16px">
+    <n-modal :mask-closable="false" v-model:show="showPwd" preset="card" title="修改密码" style="width:420px;border-radius:16px">
       <n-form>
         <n-form-item label="原密码"><n-input v-model:value="pwdForm.oldPassword" type="password" show-password-on="click" /></n-form-item>
         <n-form-item label="新密码"><n-input v-model:value="pwdForm.newPassword" type="password" show-password-on="click" placeholder="至少 6 位" /></n-form-item>

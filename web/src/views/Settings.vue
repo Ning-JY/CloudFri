@@ -204,7 +204,7 @@ const userColumns = computed(() => USER_COLUMNS.filter(c => userVisibleKeys.valu
       <Pager v-model:page="pagerUsers.page.value" v-model:page-size="pagerUsers.pageSize.value" :total="users.length" />
     </div>
 
-    <n-modal v-model:show="showDept" preset="card" :title="deptForm.id ? '编辑部门' : '新增部门'" style="width:400px;border-radius:16px">
+    <n-modal :mask-closable="false" v-model:show="showDept" preset="card" :title="deptForm.id ? '编辑部门' : '新增部门'" style="width:400px;border-radius:16px">
       <n-form label-placement="top">
         <n-form-item label="部门名称"><n-input v-model:value="deptForm.name" placeholder="如：工程咨询事业部" /></n-form-item>
         <n-form-item label="排序"><n-input-number v-model:value="deptForm.sort" style="width:100%" /></n-form-item>
@@ -214,7 +214,7 @@ const userColumns = computed(() => USER_COLUMNS.filter(c => userVisibleKeys.valu
       </div></template>
     </n-modal>
 
-    <n-modal v-model:show="showDeptMembers" preset="card" :title="(deptTarget?.name || '') + ' · 成员'" style="width:460px;border-radius:16px">
+    <n-modal :mask-closable="false" v-model:show="showDeptMembers" preset="card" :title="(deptTarget?.name || '') + ' · 成员'" style="width:460px;border-radius:16px">
       <div class="small faint" style="margin-bottom:8px">点击成员可跳转到成员名单中的位置</div>
       <div v-for="({ m, link }) in deptMembersList" :key="m.id" class="dict-row dept-member-row" @click="gotoMember(m)">
         <img :src="avatarFor(m)" style="width:30px;height:30px;border-radius:50%;object-fit:cover" />
@@ -228,7 +228,7 @@ const userColumns = computed(() => USER_COLUMNS.filter(c => userVisibleKeys.valu
       <div v-if="!deptMembersList.length" class="faint small" style="padding:10px 0">该部门暂无成员</div>
     </n-modal>
 
-    <n-modal v-model:show="showDict" preset="card" title="添加字典项" style="width:400px;border-radius:16px">
+    <n-modal :mask-closable="false" v-model:show="showDict" preset="card" title="添加字典项" style="width:400px;border-radius:16px">
       <n-form label-placement="top">
         <n-form-item :label="GROUP_NAMES[df.group] || df.group"><n-input v-model:value="df.name" placeholder="名称" /></n-form-item>
       </n-form>
@@ -237,7 +237,7 @@ const userColumns = computed(() => USER_COLUMNS.filter(c => userVisibleKeys.valu
       </div></template>
     </n-modal>
 
-    <n-modal v-model:show="showUser" preset="card" title="新建账号" style="width:440px;border-radius:16px">
+    <n-modal :mask-closable="false" v-model:show="showUser" preset="card" title="新建账号" style="width:440px;border-radius:16px">
       <n-form label-placement="top">
         <n-form-item label="用户名"><n-input v-model:value="uf.userName" /></n-form-item>
         <n-form-item label="初始密码"><n-input v-model:value="uf.password" type="password" show-password-on="click" /></n-form-item>
@@ -252,7 +252,7 @@ const userColumns = computed(() => USER_COLUMNS.filter(c => userVisibleKeys.valu
       </div></template>
     </n-modal>
 
-    <n-modal v-model:show="showUserEdit" preset="card" title="编辑账号" style="width:440px;border-radius:16px">
+    <n-modal :mask-closable="false" v-model:show="showUserEdit" preset="card" title="编辑账号" style="width:440px;border-radius:16px">
       <n-form label-placement="top">
         <n-form-item label="用户名"><n-input v-model:value="ef.userName" disabled /></n-form-item>
         <n-grid :cols="2" :x-gap="12">

@@ -131,7 +131,7 @@ defineExpose({ open })
 </script>
 
 <template>
-  <n-modal v-model:show="show" preset="card" :title="title" style="width:920px;max-width:94vw;border-radius:16px">
+  <n-modal :mask-closable="false" v-model:show="show" preset="card" :title="title" style="width:920px;max-width:94vw;border-radius:16px">
     <div v-if="loading" style="text-align:center;padding:30px"><n-spin size="medium" /><div class="small mut" style="margin-top:8px">正在生成预览…</div></div>
     <template v-else-if="!failed">
       <div v-if="kind === 'pdf'">

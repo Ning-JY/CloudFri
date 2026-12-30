@@ -129,7 +129,7 @@ const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.include
     </div>
 
     <!-- 新建合同：抽屉（编辑在合同详情页里） -->
-    <n-drawer v-model:show="showForm" :width="560" placement="right">
+    <n-drawer :mask-closable="false" v-model:show="showForm" :width="560" placement="right">
       <n-drawer-content title="新建合同" closable>
         <n-form label-placement="top">
           <n-grid :cols="2" :x-gap="12">
@@ -156,7 +156,7 @@ const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.include
     </n-drawer>
 
     <!-- 合同文件 -->
-    <n-drawer v-model:show="showFiles" :width="560" placement="right">
+    <n-drawer :mask-closable="false" v-model:show="showFiles" :width="560" placement="right">
       <n-drawer-content :title="'合同文件 · ' + (filesContract?.name || '')" closable>
         <DropZone multiple hint="松开上传合同文件" :upload="uploadContractFile" @done="onContractFilesDone">
         <div style="display:flex;align-items:center;margin-bottom:12px">

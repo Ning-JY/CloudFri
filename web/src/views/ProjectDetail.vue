@@ -805,7 +805,7 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
     </div>
 
     <!-- 编辑项目 -->
-    <n-modal v-model:show="showEdit" preset="card" title="编辑项目" style="width:640px;border-radius:16px">
+    <n-modal :mask-closable="false" v-model:show="showEdit" preset="card" title="编辑项目" style="width:640px;border-radius:16px">
       <n-form label-placement="top">
         <n-form-item label="项目名称"><n-input v-model:value="ef.name" /></n-form-item>
         <n-grid :cols="2" :x-gap="12">
@@ -839,7 +839,7 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
     </n-modal>
 
     <!-- 归档：填归档编号后状态才切「已归档」 -->
-    <n-modal v-model:show="showArchive" preset="card" title="项目归档" style="width:400px;border-radius:16px">
+    <n-modal :mask-closable="false" v-model:show="showArchive" preset="card" title="项目归档" style="width:400px;border-radius:16px">
       <n-form label-placement="top">
         <n-form-item label="归档编号 *"><n-input v-model:value="archiveNoInput" placeholder="如：2026-001" @keyup.enter="confirmArchive" /></n-form-item>
       </n-form>
@@ -852,7 +852,7 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
     </n-modal>
 
     <!-- 编辑团队 -->
-    <n-modal v-model:show="showTeam" preset="card" title="编辑团队分工" style="width:760px;max-width:94vw;border-radius:16px">
+    <n-modal :mask-closable="false" v-model:show="showTeam" preset="card" title="编辑团队分工" style="width:760px;max-width:94vw;border-radius:16px">
       <div style="display:flex;gap:8px;margin-bottom:6px;padding:0 2px" class="small faint">
         <span style="flex:1.1">成员</span><span style="flex:0.9">角色</span><span style="flex:1.6">人员职责</span><span style="width:104px">占比</span><span style="width:32px"></span>
       </div>
@@ -875,7 +875,7 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
     </n-modal>
 
     <!-- 编辑用章情况 -->
-    <n-modal v-model:show="showSeals" preset="card" title="编辑用章情况" style="width:820px;max-width:94vw;border-radius:16px">
+    <n-modal :mask-closable="false" v-model:show="showSeals" preset="card" title="编辑用章情况" style="width:820px;max-width:94vw;border-radius:16px">
       <div style="display:flex;gap:8px;margin-bottom:6px;padding:0 2px" class="small faint">
         <span style="flex:1.1">人员（选成员）</span><span style="flex:1">或手填姓名</span><span style="flex:1">用章类型</span><span style="flex:0.8">角色</span><span style="width:32px"></span>
       </div>
@@ -897,7 +897,7 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
     </n-modal>
 
     <!-- 关联合同 -->
-    <n-modal v-model:show="showLink" preset="card" title="关联合同" style="width:480px;border-radius:16px">
+    <n-modal :mask-closable="false" v-model:show="showLink" preset="card" title="关联合同" style="width:480px;border-radius:16px">
       <n-form label-placement="top">
         <n-form-item label="选择合同">
           <n-select v-model:value="linkForm.contractId" filterable :options="allContracts.map(c => ({ label: c.no + ' · ' + c.name, value: c.id }))" placeholder="在合同台账中选择" />
@@ -916,7 +916,7 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
     <ReceiptFormModal v-model:show="showRecForm" :receipt="editRecRow" :project-id="id" @saved="load" />
 
     <!-- 确认收款 -->
-    <n-modal v-model:show="showConfirm" preset="card" title="确认收款" style="width:400px;border-radius:16px">
+    <n-modal :mask-closable="false" v-model:show="showConfirm" preset="card" title="确认收款" style="width:400px;border-radius:16px">
       <p class="small mut" style="margin:0 0 12px">确认这笔 {{ cfRow ? fmt(cfRow.amount) : '' }} 元已经到账？</p>
       <n-form label-placement="top">
         <n-form-item label="到账日期"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="cfDate" value-format="yyyy-MM-dd" type="date" style="width:100%" /></n-form-item>
@@ -930,7 +930,7 @@ const pagedReceipts = computed(() => d.value ? pagerRec.slice(d.value.receipts) 
     </n-modal>
 
     <!-- 更改资料分类 -->
-    <n-modal v-model:show="showDocCat" preset="card" title="更改分类" style="width:400px;border-radius:16px">
+    <n-modal :mask-closable="false" v-model:show="showDocCat" preset="card" title="更改分类" style="width:400px;border-radius:16px">
       <n-form label-placement="top">
         <n-form-item label="文件名"><span class="small">{{ dcFile?.fileName }}</span></n-form-item>
         <n-form-item label="改到分类"><n-select v-model:value="dcCat" :options="DOC_CATS.map(t => ({ label: t, value: t }))" /></n-form-item>

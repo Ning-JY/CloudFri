@@ -118,7 +118,7 @@ async function save() {
       <Pager v-model:page="pager.page.value" v-model:page-size="pager.pageSize.value" :total="total" />
     </div>
 
-    <n-modal v-model:show="showForm" preset="card" title="新增投标" style="width:640px;max-width:94vw">
+    <n-modal :mask-closable="false" v-model:show="showForm" preset="card" title="新增投标" style="width:640px;max-width:94vw">
       <n-form label-placement="left" label-width="96">
         <n-form-item label="项目名称"><n-input v-model:value="bf.name" placeholder="投标项目名称" /></n-form-item>
         <n-form-item label="招标人"><n-input v-model:value="bf.client" placeholder="甲方 / 招标人" /></n-form-item>

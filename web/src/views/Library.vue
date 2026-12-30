@@ -148,7 +148,7 @@ const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.include
     </div>
     </div>
 
-    <n-modal v-model:show="showUpload" preset="card" title="上传资料" style="width:480px;border-radius:16px">
+    <n-modal :mask-closable="false" v-model:show="showUpload" preset="card" title="上传资料" style="width:480px;border-radius:16px">
       <DropZone multiple :hint="`松开上传到「${upCat}」`" :upload="doUpload" @done="onUploaded">
       <n-form label-placement="top">
         <n-form-item label="分类"><n-select v-model:value="upCat" :options="CATS.map(c => ({ label: c, value: c }))" /></n-form-item>
@@ -164,7 +164,7 @@ const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.include
       </template>
     </n-modal>
 
-    <n-modal v-model:show="showEdit" preset="card" title="编辑资料" style="width:480px;border-radius:16px">
+    <n-modal :mask-closable="false" v-model:show="showEdit" preset="card" title="编辑资料" style="width:480px;border-radius:16px">
       <n-form label-placement="top">
         <n-form-item label="资料名称"><n-input v-model:value="ef.name" /></n-form-item>
         <n-form-item label="分类"><n-select v-model:value="ef.category" :options="CATS.map(c => ({ label: c, value: c }))" /></n-form-item>

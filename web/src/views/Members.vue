@@ -230,7 +230,7 @@ const memberColumns = computed(() => MEMBER_COLUMNS.filter(c => memberVisibleKey
       <Pager v-model:page="pagerMembers.page.value" v-model:page-size="pagerMembers.pageSize.value" :total="members.length" />
     </div>
 
-    <n-modal v-model:show="showMember" preset="card" :title="mf.id ? '编辑成员' : '新增成员'" style="width:560px;border-radius:16px">
+    <n-modal :mask-closable="false" v-model:show="showMember" preset="card" :title="mf.id ? '编辑成员' : '新增成员'" style="width:560px;border-radius:16px">
       <n-form label-placement="top">
         <n-form-item label="姓名"><n-input v-model:value="mf.name" /></n-form-item>
         <n-grid :cols="2" :x-gap="12">
@@ -269,7 +269,7 @@ const memberColumns = computed(() => MEMBER_COLUMNS.filter(c => memberVisibleKey
       </div></template>
     </n-modal>
 
-    <n-drawer v-model:show="showCerts" :width="960" placement="right">
+    <n-drawer :mask-closable="false" v-model:show="showCerts" :width="960" placement="right">
       <n-drawer-content :title="(certMember?.name || '') + ' · 证件档案'" closable>
         <div style="display:flex;align-items:center;margin-bottom:12px">
           <span class="small faint">有效期 90 天内标黄、已过期标红；无有效期视为长期</span>
@@ -281,7 +281,7 @@ const memberColumns = computed(() => MEMBER_COLUMNS.filter(c => memberVisibleKey
       </n-drawer-content>
     </n-drawer>
 
-    <n-modal v-model:show="showCertForm" preset="card" :title="cf.id ? '编辑证件' : '新增证件'" style="width:520px;border-radius:16px">
+    <n-modal :mask-closable="false" v-model:show="showCertForm" preset="card" :title="cf.id ? '编辑证件' : '新增证件'" style="width:520px;border-radius:16px">
       <n-form label-placement="top">
         <n-grid :cols="2" :x-gap="12">
           <n-form-item-gi label="类别"><n-select v-model:value="cf.category" :options="dictStore.options('CertCategory')" /></n-form-item-gi>

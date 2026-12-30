@@ -575,7 +575,7 @@ onMounted(async () => {
     </div>
 
     <!-- 操作说明弹窗 -->
-    <n-modal v-model:show="helpOpen" preset="card" title="操作说明" style="width:min(640px,94vw);border-radius:16px">
+    <n-modal :mask-closable="false" v-model:show="helpOpen" preset="card" title="操作说明" style="width:min(640px,94vw);border-radius:16px">
       <ol class="small mut" style="margin:0;padding-left:20px;line-height:2">
         <li>点击「导入 Excel」上传工作簿（支持多 Sheet）。</li>
         <li>点击左侧树形结构中的子节点，右侧将自动显示该 Sheet 的字段映射预览表。</li>
@@ -684,7 +684,7 @@ onMounted(async () => {
     </div>
 
     <!-- 报告预览 -->
-    <n-modal v-model:show="showPreview" preset="card" title="工程审核报告预览" style="width:min(1060px,94vw);border-radius:16px">
+    <n-modal :mask-closable="false" v-model:show="showPreview" preset="card" title="工程审核报告预览" style="width:min(1060px,94vw);border-radius:16px">
       <div style="max-height:65vh;overflow-y:auto;padding:2px 4px">
         <div v-for="(sec, si) in previewSections" :key="si" style="margin-bottom:16px">
           <div style="font-weight:700;border-bottom:1px solid var(--line);padding-bottom:5px;margin-bottom:8px">{{ sec.label }}</div>

@@ -230,7 +230,7 @@ const receiptColumns = computed(() => RECEIPT_COLUMNS.filter(c => receiptVisible
     </div>
 
     <!-- 编辑合同 -->
-    <n-drawer v-model:show="showForm" :width="560" placement="right">
+    <n-drawer :mask-closable="false" v-model:show="showForm" :width="560" placement="right">
       <n-drawer-content title="编辑合同" closable>
         <n-form label-placement="top">
           <n-grid :cols="2" :x-gap="12">
@@ -255,7 +255,7 @@ const receiptColumns = computed(() => RECEIPT_COLUMNS.filter(c => receiptVisible
       </n-drawer-content>
     </n-drawer>
 
-    <n-modal v-model:show="showLink" preset="card" title="关联到项目" style="width:480px;border-radius:16px">
+    <n-modal :mask-closable="false" v-model:show="showLink" preset="card" title="关联到项目" style="width:480px;border-radius:16px">
       <n-form label-placement="top">
         <n-form-item label="选择项目">
           <n-select v-model:value="linkProjectId" filterable :options="allProjects.map(p=>({label:p.code + ' · ' + p.name, value:p.id}))" placeholder="选择项目" />
@@ -270,7 +270,7 @@ const receiptColumns = computed(() => RECEIPT_COLUMNS.filter(c => receiptVisible
       </template>
     </n-modal>
 
-    <n-modal v-model:show="showReceipt" preset="card" title="新增开票（本合同）" style="width:480px;border-radius:16px">
+    <n-modal :mask-closable="false" v-model:show="showReceipt" preset="card" title="新增开票（本合同）" style="width:480px;border-radius:16px">
       <n-form label-placement="top">
         <n-form-item label="所属项目">
           <n-select v-model:value="rf.projectId" :options="d.projects.map(p => ({ label: p.code + ' · ' + p.name, value: p.id }))" placeholder="从关联项目中选择" />
@@ -292,7 +292,7 @@ const receiptColumns = computed(() => RECEIPT_COLUMNS.filter(c => receiptVisible
       </template>
     </n-modal>
 
-    <n-modal v-model:show="showConfirm" preset="card" title="确认收款" style="width:400px;border-radius:16px">
+    <n-modal :mask-closable="false" v-model:show="showConfirm" preset="card" title="确认收款" style="width:400px;border-radius:16px">
       <p class="small mut" style="margin:0 0 12px">确认这笔 {{ cfRow ? fmt(cfRow.amount) : '' }} 元已经到账？</p>
       <n-form label-placement="top">
         <n-form-item label="到账日期"><n-date-picker fast-year-select fast-month-select v-model:formatted-value="cfDate" value-format="yyyy-MM-dd" type="date" style="width:100%" /></n-form-item>

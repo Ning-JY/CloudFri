@@ -148,7 +148,7 @@ async function save() {
 </script>
 
 <template>
-  <n-modal :show="show" @update:show="(v) => emit('update:show', v)" preset="card"
+  <n-modal :mask-closable="false" :show="show" @update:show="(v) => emit('update:show', v)" preset="card"
     :title="isEdit ? '编辑开票' : '新增开票'" style="width:640px;border-radius:16px">
     <n-form label-placement="top">
       <n-grid :cols="2" :x-gap="12">

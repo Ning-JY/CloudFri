@@ -147,7 +147,7 @@ onMounted(async () => {
       <div v-if="!loading && !rows.length" class="faint" style="text-align:center;padding:26px">没有符合条件的项目，试试调整筛选或新建登记</div>
     </div>
 
-    <n-drawer v-model:show="showCreate" :width="520" placement="right">
+    <n-drawer :mask-closable="false" v-model:show="showCreate" :width="520" placement="right">
       <n-drawer-content title="新建登记" closable>
         <n-form label-placement="top">
           <n-form-item label="项目名称 *"><n-input v-model:value="form.name" placeholder="如：翠屏区实验小学改扩建工程" /></n-form-item>
