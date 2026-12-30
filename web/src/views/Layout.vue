@@ -82,10 +82,12 @@ function onUserSelect(key) {
 
 // 历史版本更新记录（点侧边栏版本号打开；数据在 data/changelog.js，最新在最上面）
 const showLog = ref(false)
+const today = new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })
 </script>
 
 <template>
   <div class="app-shell">
+   <div class="app-frame">
     <aside class="side" :class="{ collapsed }">
       <div class="brand">
         <div class="brand-logo"><img src="/logo.png" alt="宜宾规划设计咨询集团" /></div>
@@ -130,9 +132,11 @@ const showLog = ref(false)
         </button>
         <n-tag v-if="auth.guest" type="warning" size="small" :bordered="false">访客模式 · 数据不保存</n-tag>
         <span class="faint small">{{ auth.displayName }} · {{ auth.guest ? '访客' : (auth.isAdmin ? '管理员' : '成员') }}</span>
+        <span class="topbar-date">{{ today }}</span>
       </div>
-      <router-view />
+      <div class="content-scroll"><router-view /></div>
     </div>
+   </div>
 
     <n-modal v-model:show="showLog" preset="card" title="历史版本更新记录" style="width:620px;max-width:94vw;border-radius:16px">
       <div style="max-height:62vh;overflow:auto;padding-right:4px">

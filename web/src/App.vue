@@ -7,15 +7,19 @@ theme.init() // 挂载前先把深色类落到 body，避免首屏闪烁
 
 const themeOverrides = {
   common: {
-    primaryColor: '#186140',
-    primaryColorHover: '#1f7a52',
-    primaryColorPressed: '#0f4a30',
-    primaryColorSuppl: '#186140',
-    borderRadius: '10px',
+    primaryColor: '#4a6cf7',
+    primaryColorHover: '#6484f8',
+    primaryColorPressed: '#3550c8',
+    primaryColorSuppl: '#8b7cf6',
+    borderRadius: '12px',
+    cardColor: 'rgba(255,255,255,.82)',
+    modalColor: 'rgba(255,255,255,.88)',
+    popoverColor: 'rgba(255,255,255,.9)',
+    inputColor: 'rgba(255,255,255,.72)',
     fontFamily: '"PingFang SC","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",sans-serif'
   },
-  Card: { borderRadius: '16px' },
-  Button: { borderRadiusMedium: '10px' }
+  Card: { borderRadius: '20px' },
+  Button: { borderRadiusMedium: '12px' }
 }
 </script>
 
