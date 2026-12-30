@@ -12,19 +12,24 @@ public class AuthController : ControllerBase
 {
     private readonly AuthService _svc;
     private readonly PermissionService _perm;
-    public AuthController(AuthService svc, PermissionService perm) { _svc = svc; _perm = perm; }
+    private readonly DataScopeService _scope;
+    public AuthController(AuthService svc, PermissionService perm, DataScopeService scope) { _svc = svc; _perm = perm; _scope = scope; }
 
     /// <summary>当前用户摘要（含角色名/角色 Id/权限码集合，前端菜单与按钮显隐用）。</summary>
     private async Task<object> UserSummary(Entities.User user)
     {
         var access = await _perm.GetAccessAsync(user.Id);
+        var scope = await _scope.ResolveAsync(user.Id);
         return new
         {
             user.Id, user.UserName, user.DisplayName, user.Role, user.MemberId,
             Roles = access?.RoleNames ?? Array.Empty<string>(),
             RoleIds = access?.RoleIds ?? Array.Empty<int>(),
             Permissions = access?.Permissions ?? Array.Empty<string>(),
-            IsSuperAdmin = access?.IsSuperAdmin ?? false
+            IsSuperAdmin = access?.IsSuperAdmin ?? false,
+            // 是否已挂部门；NoDepartment=true 表示因未挂部门看不到业务数据（前端提示用，全部范围角色为 false）
+            HasDepartment = await _scope.PrimaryDepartmentOfUserAsync(user.Id) != null,
+            NoDepartment = scope.NoDepartment
         };
     }
 

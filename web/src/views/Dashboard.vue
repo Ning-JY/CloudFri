@@ -4,6 +4,9 @@ import { useRouter } from 'vue-router'
 import * as echarts from 'echarts'
 import api from '../api'
 import { fmt } from '../utils'
+import { useAuthStore } from '../stores/auth'
+
+const auth = useAuthStore()
 
 const router = useRouter()
 const data = ref(null)
@@ -59,6 +62,8 @@ onMounted(async () => {
 </script>
 
 <template>
+  <div>
+    <n-alert v-if="auth.noDepartment" type="warning" :show-icon="false" style="border-radius:12px;margin-bottom:14px">账号未关联部门，暂看不到业务数据，请联系管理员在成员管理中挂部门</n-alert>
   <div v-if="data">
     <div class="kpi-grid">
       <div class="kpi blue"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span><div class="lb">在册项目</div><div class="vl">{{ data.kpi.projectTotal }} <small>个</small></div><small class="sub">进行中 {{ data.kpi.inProgress }} 个</small><svg class="spark" viewBox="0 0 92 30" preserveAspectRatio="none"><polyline :points="sparkNew" fill="none" stroke="#4f7df9" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
@@ -111,6 +116,7 @@ onMounted(async () => {
     </div>
   </div>
   <div v-else class="card"><n-spin size="large" /></div>
+  </div>
 </template>
 
 <style scoped>

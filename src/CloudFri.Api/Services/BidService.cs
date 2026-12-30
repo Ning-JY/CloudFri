@@ -26,7 +26,7 @@ public class BidService
     {
         var scope = await _scope.CurrentAsync();
         var query = _db.Bids.AsQueryable();
-        if (!scope.All) query = query.Where(x => x.DepartmentId == null || scope.DeptIds.Contains(x.DepartmentId.Value));
+        if (!scope.All) query = scope.NoDepartment ? query.Where(x => false) : query.Where(x => x.DepartmentId == null || scope.DeptIds.Contains(x.DepartmentId.Value));
         var visibleQuery = query; // 汇总口径：可见范围内全部投标（不受搜索筛选影响，与原口径一致）
         if (!string.IsNullOrWhiteSpace(q))
             query = query.Where(b => b.Name.Contains(q) || b.Client.Contains(q) || (b.Agency != null && b.Agency.Contains(q)));

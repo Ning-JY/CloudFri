@@ -32,7 +32,7 @@ public class ProjectService
     {
         var scope = await _scope.CurrentAsync();
         var query = _db.Projects.AsQueryable();
-        if (!scope.All) query = query.Where(x => x.DepartmentId == null || scope.DeptIds.Contains(x.DepartmentId.Value));
+        if (!scope.All) query = scope.NoDepartment ? query.Where(x => false) : query.Where(x => x.DepartmentId == null || scope.DeptIds.Contains(x.DepartmentId.Value));
         if (!string.IsNullOrWhiteSpace(q))
             query = query.Where(x => x.Name.Contains(q) || x.Client.Contains(q) || x.Code.Contains(q));
         if (!string.IsNullOrEmpty(status)) query = query.Where(x => x.Status == status);

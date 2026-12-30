@@ -15,9 +15,10 @@ public class AuthService
     private readonly AppDbContext _db;
     private readonly IConfiguration _cfg;
     private readonly PermissionService _perm;
+    private readonly DataScopeService _scope;
     private readonly PasswordHasher<User> _hasher = new();
 
-    public AuthService(AppDbContext db, IConfiguration cfg, PermissionService perm) { _db = db; _cfg = cfg; _perm = perm; }
+    public AuthService(AppDbContext db, IConfiguration cfg, PermissionService perm, DataScopeService scope) { _db = db; _cfg = cfg; _perm = perm; _scope = scope; }
 
     public record LoginReq(string UserName, string Password);
     public record ChangePwdReq(string OldPassword, string NewPassword);
@@ -88,6 +89,8 @@ public class AuthService
             RoleIds = access?.RoleIds ?? Array.Empty<int>(),
             Permissions = access?.Permissions ?? Array.Empty<string>(),
             IsSuperAdmin = access?.IsSuperAdmin ?? false,
+            HasDepartment = await _scope.PrimaryDepartmentOfUserAsync(user.Id) != null,
+            NoDepartment = (await _scope.ResolveAsync(user.Id)).NoDepartment,
             user.CreatedAt, user.LastLoginAt, user.LastLoginIp,
             Member = member
         };

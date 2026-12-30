@@ -24,7 +24,7 @@ public class ContractService
     {
         var scope = await _scope.CurrentAsync();
         var query = _db.Contracts.AsQueryable();
-        if (!scope.All) query = query.Where(x => x.DepartmentId == null || scope.DeptIds.Contains(x.DepartmentId.Value));
+        if (!scope.All) query = scope.NoDepartment ? query.Where(x => false) : query.Where(x => x.DepartmentId == null || scope.DeptIds.Contains(x.DepartmentId.Value));
         if (!string.IsNullOrWhiteSpace(q))
             query = query.Where(x => x.Name.Contains(q) || x.No.Contains(q) || (x.PartyA != null && x.PartyA.Contains(q)));
         if (!string.IsNullOrEmpty(type)) query = query.Where(x => x.Type == type);

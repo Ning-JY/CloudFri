@@ -409,7 +409,7 @@ const userColumns = computed(() => USER_COLUMNS.filter(c => userVisibleKeys.valu
 
     <div class="card" v-if="tab === 'roles' && auth.hasPerm('role:manage')">
       <div class="card-h"><h3>角色权限</h3><div class="sp"></div>
-        <span class="small faint">勾选权限码后保存；账号重新登录后生效。数据范围按部门隔离项目/合同/投标/资料库（收费与统计跟随），多角色取最大范围；未挂部门的账号看全部。超级管理员拥有全部权限、不可修改</span>
+        <span class="small faint">勾选权限码后保存；账号重新登录后生效。数据范围按部门隔离项目/合同/投标/资料库（收费与统计跟随），多角色取最大范围；未挂部门的账号看不到业务数据（全部范围角色除外）。超级管理员拥有全部权限、不可修改</span>
         <n-button type="primary" size="small" @click="openRole(null)">+ 新增角色</n-button></div>
       <div style="display:grid;grid-template-columns:250px 1fr;gap:16px;align-items:start">
         <div>

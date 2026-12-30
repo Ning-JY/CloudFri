@@ -21,7 +21,7 @@ public class LibraryService
     {
         var scope = await _scope.CurrentAsync();
         var query = _db.LibraryDocs.AsQueryable();
-        if (!scope.All) query = query.Where(x => x.DepartmentId == null || scope.DeptIds.Contains(x.DepartmentId.Value));
+        if (!scope.All) query = scope.NoDepartment ? query.Where(x => false) : query.Where(x => x.DepartmentId == null || scope.DeptIds.Contains(x.DepartmentId.Value));
         if (!string.IsNullOrEmpty(category)) query = query.Where(x => x.Category == category);
         if (!string.IsNullOrWhiteSpace(q)) query = query.Where(x => x.Name.Contains(q));
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 100000);

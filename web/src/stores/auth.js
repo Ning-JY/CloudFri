@@ -13,7 +13,7 @@ export const GUEST_PERMISSIONS = [
   'form:view','form:create','form:edit','form:delete',
   'report:generate','feecalc:use','stats:view','member:view'
 ]
-const guestUser = () => ({ id: 0, userName: 'guest', displayName: '访客', role: 'Member', roles: ['访客'], roleIds: [], permissions: GUEST_PERMISSIONS, isSuperAdmin: false })
+const guestUser = () => ({ id: 0, userName: 'guest', displayName: '访客', role: 'Member', roles: ['访客'], roleIds: [], permissions: GUEST_PERMISSIONS, isSuperAdmin: false, hasDepartment: true, noDepartment: false })
 
 export const useAuthStore = defineStore('auth', {
   state: () => ({
@@ -27,6 +27,8 @@ export const useAuthStore = defineStore('auth', {
     // 兼容旧判断：超级管理员或旧 Admin 角色
     isAdmin: (s) => s.user?.isSuperAdmin || s.user?.role === 'Admin',
     permissions: (s) => s.user?.permissions || [],
+    // 未挂部门且无全部范围角色：看不到业务数据（后端 noDepartment 标记），前端给提示；访客不受影响
+    noDepartment: (s) => !s.guest && s.user?.noDepartment === true,
     roleNames: (s) => (s.user?.roles && s.user.roles.length ? s.user.roles.join('、') : (s.user?.role === 'Admin' ? '管理员' : '成员')),
     displayName: (s) => s.user?.displayName || s.user?.userName || '',
     // 实际头像：优先关联成员的头像（与成员名单/参与人员一致），未关联成员时按账号 id 取默认头像
@@ -65,7 +67,9 @@ export const useAuthStore = defineStore('auth', {
         this.user = { ...this.user, displayName: data.displayName || this.user.displayName,
           role: data.role ?? this.user.role, roles: data.roles ?? this.user.roles,
           roleIds: data.roleIds ?? this.user.roleIds, permissions: data.permissions ?? this.user.permissions,
-          isSuperAdmin: data.isSuperAdmin ?? this.user.isSuperAdmin }
+          isSuperAdmin: data.isSuperAdmin ?? this.user.isSuperAdmin,
+          hasDepartment: data.hasDepartment ?? this.user.hasDepartment,
+          noDepartment: data.noDepartment ?? this.user.noDepartment }
         localStorage.setItem('cloudfri_user', JSON.stringify(this.user))
       }
     },

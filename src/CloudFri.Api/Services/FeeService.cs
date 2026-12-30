@@ -16,7 +16,7 @@ public class FeeService
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 100000);
         var scope = await _scope.CurrentAsync();
         var projQuery = _db.Projects.AsQueryable();
-        if (!scope.All) projQuery = projQuery.Where(x => x.DepartmentId == null || scope.DeptIds.Contains(x.DepartmentId.Value));
+        if (!scope.All) projQuery = scope.NoDepartment ? projQuery.Where(x => false) : projQuery.Where(x => x.DepartmentId == null || scope.DeptIds.Contains(x.DepartmentId.Value));
         var all = await projQuery.OrderByDescending(x => x.AcceptedDate)
             .Select(p => new
             {
@@ -54,8 +54,8 @@ public class FeeService
         var projectQuery = _db.Projects.AsQueryable();
         if (!scope.All)
         {
-            contractQuery = contractQuery.Where(x => x.DepartmentId == null || scope.DeptIds.Contains(x.DepartmentId.Value));
-            projectQuery = projectQuery.Where(x => x.DepartmentId == null || scope.DeptIds.Contains(x.DepartmentId.Value));
+            contractQuery = scope.NoDepartment ? contractQuery.Where(x => false) : contractQuery.Where(x => x.DepartmentId == null || scope.DeptIds.Contains(x.DepartmentId.Value));
+            projectQuery = scope.NoDepartment ? projectQuery.Where(x => false) : projectQuery.Where(x => x.DepartmentId == null || scope.DeptIds.Contains(x.DepartmentId.Value));
         }
         var contracts = await contractQuery.OrderByDescending(c => c.SignDate).ThenByDescending(c => c.Id)
             .Select(c => new { c.Id, c.No, c.Name, c.PartyA, c.Amount }).ToListAsync();

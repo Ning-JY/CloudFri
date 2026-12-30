@@ -14,7 +14,7 @@ public class StatsService
     {
         var scope = await _scope.CurrentAsync();
         var projQuery = _db.Projects.AsQueryable();
-        if (!scope.All) projQuery = projQuery.Where(x => x.DepartmentId == null || scope.DeptIds.Contains(x.DepartmentId.Value));
+        if (!scope.All) projQuery = scope.NoDepartment ? projQuery.Where(x => false) : projQuery.Where(x => x.DepartmentId == null || scope.DeptIds.Contains(x.DepartmentId.Value));
         var projects = await projQuery
             .Select(p => new { p.Id, p.Code, p.Name, p.Client, p.BizType, p.Status, p.Fee, p.SubmitAmount, p.ApprovedAmount, p.AcceptedDate, p.OwnerMemberId })
             .ToListAsync();
