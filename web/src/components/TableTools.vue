@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, watch } from 'vue'
 import { useMessage } from 'naive-ui'
+import { useAuthStore } from '../stores/auth'
 import * as XLSX from 'xlsx'
 
 // 全站共用的表格工具条（各列表统一用它，不要各页各写一套）：
@@ -15,10 +16,13 @@ const props = defineProps({
   // 服务端分页的列表传这个：导出时现拉全量筛选结果（不传则导出 rows 本身）
   fetchAll: { type: Function, default: null },
   filename: { type: String, default: '导出' },
-  storageKey: { type: String, default: '' }
+  storageKey: { type: String, default: '' },
+  // 导出权限码：传了则无此权限时隐藏导出按钮（不传保持原样）
+  exportPerm: { type: String, default: '' }
 })
 const emit = defineEmits(['update:modelValue'])
 const message = useMessage()
+const auth = useAuthStore()
 
 onMounted(() => {
   if (!props.storageKey) return
@@ -75,7 +79,7 @@ async function exportExcel() {
         </div>
       </div>
     </n-popover>
-    <button class="icbtn b-green" title="导出 Excel（当前显示列）" @click="exportExcel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 11v6"/><polyline points="8.6 14.2 12 17.6 15.4 14.2"/></svg></button>
+    <button v-if="!exportPerm || auth.hasPerm(exportPerm)" class="icbtn b-green" title="导出 Excel（当前显示列）" @click="exportExcel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 11v6"/><polyline points="8.6 14.2 12 17.6 15.4 14.2"/></svg></button>
   </span>
 </template>
 

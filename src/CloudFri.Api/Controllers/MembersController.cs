@@ -12,11 +12,12 @@ public class MembersController : ControllerBase
     private readonly MemberService _svc;
     public MembersController(MemberService svc) => _svc = svc;
 
+    [HasPermission("member:view")]
     [HttpGet]
     public async Task<IActionResult> List(bool includeInactive = false)
         => Ok(await _svc.ListAsync(includeInactive));
 
-    [Authorize(Roles = "Admin")]
+    [HasPermission("member:manage")]
     [HttpPost]
     public async Task<IActionResult> Create(MemberService.MemberReq req)
     {
@@ -24,7 +25,7 @@ public class MembersController : ControllerBase
         return Ok(new { m.Id });
     }
 
-    [Authorize(Roles = "Admin")]
+    [HasPermission("member:manage")]
     [HttpPut("{id:int}")]
     public async Task<IActionResult> Update(int id, MemberService.MemberReq req)
     {
@@ -34,7 +35,7 @@ public class MembersController : ControllerBase
     }
 
     /// <summary>停用/启用切换（停用后可再启用，成员名单一直可见）。</summary>
-    [Authorize(Roles = "Admin")]
+    [HasPermission("member:manage")]
     [HttpPost("{id:int}/toggle-active")]
     public async Task<IActionResult> ToggleActive(int id)
     {
@@ -43,7 +44,7 @@ public class MembersController : ControllerBase
         return Ok(new { m.Id, m.IsActive });
     }
 
-    [Authorize(Roles = "Admin")]
+    [HasPermission("member:manage")]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Deactivate(int id)
     {
@@ -65,13 +66,15 @@ public class MemberCertsController : ControllerBase
         User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value ?? "";
 
     /// <summary>全员证件汇总（成员名单证件角标用）。</summary>
+    [HasPermission("member:view")]
     [HttpGet("cert-summary")]
     public async Task<IActionResult> Summary() => Ok(await _svc.SummaryAsync());
 
+    [HasPermission("member:view")]
     [HttpGet("{memberId:int}/certs")]
     public async Task<IActionResult> List(int memberId) => Ok(await _svc.ListAsync(memberId));
 
-    [Authorize(Roles = "Admin")]
+    [HasPermission("member:manage")]
     [HttpPost("{memberId:int}/certs")]
     public async Task<IActionResult> Create(int memberId, MemberCertService.CertReq req)
     {
@@ -81,7 +84,7 @@ public class MemberCertsController : ControllerBase
         return Ok(new { c.Id });
     }
 
-    [Authorize(Roles = "Admin")]
+    [HasPermission("member:manage")]
     [HttpPut("{memberId:int}/certs/{certId:int}")]
     public async Task<IActionResult> Update(int memberId, int certId, MemberCertService.CertReq req)
     {
@@ -91,7 +94,7 @@ public class MemberCertsController : ControllerBase
         return Ok(new { c.Id });
     }
 
-    [Authorize(Roles = "Admin")]
+    [HasPermission("member:manage")]
     [HttpDelete("{memberId:int}/certs/{certId:int}")]
     public async Task<IActionResult> Delete(int memberId, int certId)
     {
@@ -102,7 +105,7 @@ public class MemberCertsController : ControllerBase
 
     // ---------- 扫描件文件（一份证件一份，重传替换，与发票文件同一套路） ----------
 
-    [Authorize(Roles = "Admin")]
+    [HasPermission("member:manage")]
     [HttpPost("{memberId:int}/certs/{certId:int}/file")]
     [RequestSizeLimit(50_000_000)]
     public async Task<IActionResult> UploadFile(int memberId, int certId, IFormFile file)
@@ -114,6 +117,7 @@ public class MemberCertsController : ControllerBase
         return Ok(new { c.Id, c.FileName });
     }
 
+    [HasPermission("member:view")]
     [HttpGet("{memberId:int}/certs/{certId:int}/file/download")]
     public async Task<IActionResult> DownloadFile(int memberId, int certId)
     {
@@ -122,7 +126,7 @@ public class MemberCertsController : ControllerBase
         return PhysicalFile(c.StoredPath!, "application/octet-stream", c.FileName ?? "cert");
     }
 
-    [Authorize(Roles = "Admin")]
+    [HasPermission("member:manage")]
     [HttpDelete("{memberId:int}/certs/{certId:int}/file")]
     public async Task<IActionResult> DeleteFile(int memberId, int certId)
     {
@@ -144,7 +148,7 @@ public class DepartmentsController : ControllerBase
     public async Task<IActionResult> List(bool includeInactive = false)
         => Ok(await _svc.ListAsync(includeInactive));
 
-    [Authorize(Roles = "Admin")]
+    [HasPermission("dept:manage")]
     [HttpPost]
     public async Task<IActionResult> Create(DepartmentService.DepartmentReq req)
     {
@@ -153,7 +157,7 @@ public class DepartmentsController : ControllerBase
         return Ok(new { d!.Id });
     }
 
-    [Authorize(Roles = "Admin")]
+    [HasPermission("dept:manage")]
     [HttpPut("{id:int}")]
     public async Task<IActionResult> Update(int id, DepartmentService.DepartmentReq req)
     {
@@ -163,7 +167,7 @@ public class DepartmentsController : ControllerBase
         return Ok(new { d.Id });
     }
 
-    [Authorize(Roles = "Admin")]
+    [HasPermission("dept:manage")]
     [HttpPost("{id:int}/toggle-active")]
     public async Task<IActionResult> ToggleActive(int id)
     {
@@ -185,7 +189,7 @@ public class DictsController : ControllerBase
     public async Task<IActionResult> List(string? group = null)
         => Ok(await _svc.ListAsync(group));
 
-    [Authorize(Roles = "Admin")]
+    [HasPermission("settings:dict")]
     [HttpPost]
     public async Task<IActionResult> Create(DictService.DictReq req)
     {
@@ -194,12 +198,12 @@ public class DictsController : ControllerBase
     }
 
     /// <summary>拖动排序：按传入的 ID 顺序重写该组的 Sort（1..n）。</summary>
-    [Authorize(Roles = "Admin")]
+    [HasPermission("settings:dict")]
     [HttpPost("reorder")]
     public async Task<IActionResult> Reorder(DictService.ReorderReq req)
         => Ok(new { count = await _svc.ReorderAsync(req) });
 
-    [Authorize(Roles = "Admin")]
+    [HasPermission("settings:dict")]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Deactivate(int id)
     {
@@ -209,7 +213,6 @@ public class DictsController : ControllerBase
     }
 }
 
-[Authorize(Roles = "Admin")]
 [ApiController]
 [Route("api/users")]
 public class UsersController : ControllerBase
@@ -217,9 +220,11 @@ public class UsersController : ControllerBase
     private readonly UserService _svc;
     public UsersController(UserService svc) => _svc = svc;
 
+    [HasPermission("user:manage")]
     [HttpGet]
     public async Task<IActionResult> List() => Ok(await _svc.ListAsync());
 
+    [HasPermission("user:manage")]
     [HttpPost]
     public async Task<IActionResult> Create(UserService.UserReq req)
     {
@@ -228,6 +233,7 @@ public class UsersController : ControllerBase
         return Ok(new { u!.Id });
     }
 
+    [HasPermission("user:manage")]
     [HttpPut("{id:int}")]
     public async Task<IActionResult> Update(int id, UserService.UserEditReq req)
     {
@@ -237,6 +243,7 @@ public class UsersController : ControllerBase
         return Ok(new { u.Id });
     }
 
+    [HasPermission("user:manage")]
     [HttpPost("{id:int}/reset-password")]
     public async Task<IActionResult> ResetPassword(int id, UserService.ResetReq req)
     {
@@ -245,10 +252,12 @@ public class UsersController : ControllerBase
         return Ok(new { u.Id });
     }
 
+    [HasPermission("user:manage")]
     [HttpPost("{id:int}/toggle-active")]
     public async Task<IActionResult> ToggleActive(int id)
     {
-        var u = await _svc.ToggleActiveAsync(id);
+        var (u, error) = await _svc.ToggleActiveAsync(id);
+        if (error != null) return BadRequest(new { message = error });
         if (u == null) return NotFound();
         return Ok(new { u.Id, u.IsActive });
     }

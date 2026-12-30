@@ -14,9 +14,10 @@ public class AuthService
 {
     private readonly AppDbContext _db;
     private readonly IConfiguration _cfg;
+    private readonly PermissionService _perm;
     private readonly PasswordHasher<User> _hasher = new();
 
-    public AuthService(AppDbContext db, IConfiguration cfg) { _db = db; _cfg = cfg; }
+    public AuthService(AppDbContext db, IConfiguration cfg, PermissionService perm) { _db = db; _cfg = cfg; _perm = perm; }
 
     public record LoginReq(string UserName, string Password);
     public record ChangePwdReq(string OldPassword, string NewPassword);
@@ -79,9 +80,14 @@ public class AuthService
                 };
             }
         }
+        var access = await _perm.GetAccessAsync(user.Id);
         return new
         {
             user.Id, user.UserName, user.DisplayName, user.Role, user.MemberId,
+            Roles = access?.RoleNames ?? Array.Empty<string>(),
+            RoleIds = access?.RoleIds ?? Array.Empty<int>(),
+            Permissions = access?.Permissions ?? Array.Empty<string>(),
+            IsSuperAdmin = access?.IsSuperAdmin ?? false,
             user.CreatedAt, user.LastLoginAt, user.LastLoginIp,
             Member = member
         };

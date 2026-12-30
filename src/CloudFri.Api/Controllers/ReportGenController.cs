@@ -23,6 +23,7 @@ public class ReportGenController : ControllerBase
     private readonly string _templateDir =
         Path.Combine(AppContext.BaseDirectory, "Templates");
 
+    [HasPermission("report:generate")]
     [HttpGet("templates")]
     public IActionResult TemplatesList()
     {
@@ -46,6 +47,7 @@ public class ReportGenController : ControllerBase
         public List<Dictionary<string, string>>? ExcelRows { get; set; }
     }
 
+    [HasPermission("report:generate")]
     [HttpPost("generate")]
     public IActionResult Generate([FromBody] GenerateReq req)
     {

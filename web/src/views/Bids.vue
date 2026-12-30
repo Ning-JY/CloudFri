@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, watch, h } from 'vue'
 import { useRouter } from 'vue-router'
 import { NTag, useMessage } from 'naive-ui'
+import { useAuthStore } from '../stores/auth'
 import api, { errMsg } from '../api'
 import { fmt } from '../utils'
 import Pager from '../components/Pager.vue'
@@ -9,6 +10,7 @@ import { usePager } from '../composables/usePager'
 
 const router = useRouter()
 const message = useMessage()
+const auth = useAuthStore()
 const rows = ref([])
 const summary = ref({ total: 0, won: 0, winRate: null, winAmount: 0 })
 const q = ref('')
@@ -108,7 +110,7 @@ async function save() {
         <n-input-number v-model:value="year" placeholder="年份" :show-button="false" clearable style="width:110px" @keyup.enter="load()" />
         <n-button @click="load()">查询</n-button>
         <span style="flex:1"></span>
-        <n-button type="primary" @click="openCreate">+ 新增投标</n-button>
+        <n-button v-if="auth.hasPerm('bid:create')" type="primary" @click="openCreate">+ 新增投标</n-button>
       </div>
     </div>
 

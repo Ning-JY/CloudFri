@@ -21,23 +21,23 @@ const collapsed = ref(false)
 const NAV = [
   { group: '工作', items: [
     { name: 'home', label: '工作台', path: '/', icon: '<rect x="3" y="3" width="7.5" height="9" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="5.5" rx="1.5"/><rect x="13.5" y="12" width="7.5" height="9" rx="1.5"/><rect x="3" y="15.5" width="7.5" height="5.5" rx="1.5"/>' },
-    { name: 'projects', label: '项目台账', path: '/projects', icon: '<path d="M4 6h16M4 12h16M4 18h10"/>' },
-    { name: 'contracts', label: '合同台账', path: '/contracts', icon: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>' },
-    { name: 'bids', label: '投标台账', path: '/bids', icon: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>' },
-    { name: 'fees', label: '收费台账', path: '/fees', icon: '<circle cx="12" cy="12" r="9"/><path d="M12 7v10M15 9.2c-.6-1-1.7-1.4-3-1.4-1.7 0-3 .9-3 2.2 0 2.9 6 1.5 6 4.1 0 1.3-1.3 2.1-3 2.1-1.4 0-2.6-.6-3.2-1.6"/>' }
+    { name: 'projects', perm: 'project:view', label: '项目台账', path: '/projects', icon: '<path d="M4 6h16M4 12h16M4 18h10"/>' },
+    { name: 'contracts', perm: 'contract:view', label: '合同台账', path: '/contracts', icon: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>' },
+    { name: 'bids', perm: 'bid:view', label: '投标台账', path: '/bids', icon: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>' },
+    { name: 'fees', perm: 'fee:view', label: '收费台账', path: '/fees', icon: '<circle cx="12" cy="12" r="9"/><path d="M12 7v10M15 9.2c-.6-1-1.7-1.4-3-1.4-1.7 0-3 .9-3 2.2 0 2.9 6 1.5 6 4.1 0 1.3-1.3 2.1-3 2.1-1.4 0-2.6-.6-3.2-1.6"/>' }
   ] },
   { group: '办公', items: [
-    { name: 'forms', label: '流程模板', path: '/forms', icon: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/>' },
-    { name: 'library', label: '资料库', path: '/library', icon: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>' },
-    { name: 'members', label: '成员管理', path: '/members', adminOnly: true, icon: '<circle cx="9" cy="8" r="3.5"/><path d="M3.5 20c.6-3.4 2.8-5.2 5.5-5.2s4.9 1.8 5.5 5.2"/><path d="M15.5 5.2a3.5 3.5 0 0 1 0 5.9M18.3 15.2c1.2.9 2 2.2 2.3 4.3"/>' },
-    { name: 'report-gen', label: '报告生成', path: '/report-gen', icon: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 17v-4M12 17V9M15 17v-6"/>' }
+    { name: 'forms', perm: 'form:view', label: '流程模板', path: '/forms', icon: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/>' },
+    { name: 'library', perm: 'library:view', label: '资料库', path: '/library', icon: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>' },
+    { name: 'members', perm: 'member:manage', label: '成员管理', path: '/members', icon: '<circle cx="9" cy="8" r="3.5"/><path d="M3.5 20c.6-3.4 2.8-5.2 5.5-5.2s4.9 1.8 5.5 5.2"/><path d="M15.5 5.2a3.5 3.5 0 0 1 0 5.9M18.3 15.2c1.2.9 2 2.2 2.3 4.3"/>' },
+    { name: 'report-gen', perm: 'report:generate', label: '报告生成', path: '/report-gen', icon: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 17v-4M12 17V9M15 17v-6"/>' }
   ] },
   { group: '分析', items: [
-    { name: 'stats', label: '统计分析', path: '/stats', icon: '<path d="M4 20V10M10 20V4M16 20v-8M21 20H3"/>' },
-    { name: 'fee-calc', label: '收费测算', path: '/fee-calc', icon: '<rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="11" x2="8.01" y2="11"/><line x1="12" y1="11" x2="12.01" y2="11"/><line x1="16" y1="11" x2="16.01" y2="11"/><line x1="8" y1="15" x2="8.01" y2="15"/><line x1="12" y1="15" x2="12.01" y2="15"/><line x1="16" y1="15" x2="16.01" y2="15"/>' }
+    { name: 'stats', perm: 'stats:view', label: '统计分析', path: '/stats', icon: '<path d="M4 20V10M10 20V4M16 20v-8M21 20H3"/>' },
+    { name: 'fee-calc', perm: 'feecalc:use', label: '收费测算', path: '/fee-calc', icon: '<rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="11" x2="8.01" y2="11"/><line x1="12" y1="11" x2="12.01" y2="11"/><line x1="16" y1="11" x2="16.01" y2="11"/><line x1="8" y1="15" x2="8.01" y2="15"/><line x1="12" y1="15" x2="12.01" y2="15"/><line x1="16" y1="15" x2="16.01" y2="15"/>' }
   ] },
   { group: '系统', items: [
-    { name: 'settings', label: '基础设置', path: '/settings', adminOnly: true, icon: '<circle cx="12" cy="12" r="3.2"/><path d="M19 12a7 7 0 0 0-.14-1.4l2-1.55-2-3.46-2.36.95a7 7 0 0 0-2.42-1.4L13.7 2.6h-3.4l-.38 2.54a7 7 0 0 0-2.42 1.4l-2.36-.95-2 3.46 2 1.55a7 7 0 0 0 0 2.8l-2 1.55 2 3.46 2.36-.95a7 7 0 0 0 2.42 1.4l.38 2.54h3.4l.38-2.54a7 7 0 0 0 2.42-1.4l2.36.95 2-3.46-2-1.55c.1-.45.14-.92.14-1.4z"/>' }
+    { name: 'settings', perm: ['dept:manage','user:manage','role:manage','settings:dict'], label: '基础设置', path: '/settings', icon: '<circle cx="12" cy="12" r="3.2"/><path d="M19 12a7 7 0 0 0-.14-1.4l2-1.55-2-3.46-2.36.95a7 7 0 0 0-2.42-1.4L13.7 2.6h-3.4l-.38 2.54a7 7 0 0 0-2.42 1.4l-2.36-.95-2 3.46 2 1.55a7 7 0 0 0 0 2.8l-2 1.55 2 3.46 2.36-.95a7 7 0 0 0 2.42 1.4l.38 2.54h3.4l.38-2.54a7 7 0 0 0 2.42-1.4l2.36.95 2-3.46-2-1.55c.1-.45.14-.92.14-1.4z"/>' }
   ] }
 ]
 
@@ -46,9 +46,9 @@ const activeName = computed(() => {
   if (route.name === 'bid-detail') return 'bids'
   return route.name
 })
-// 基础设置仅管理员：非管理员不渲染该菜单（路由层另有拦截）
+// 菜单按权限码显隐（路由层另有拦截）；无 perm 的菜单（如工作台）全员可见
 const navGroups = computed(() => NAV
-  .map(g => ({ ...g, items: g.items.filter(i => !i.adminOnly || auth.isAdmin) }))
+  .map(g => ({ ...g, items: g.items.filter(i => !i.perm || auth.hasPerm(...[].concat(i.perm))) }))
   .filter(g => g.items.length))
 const title = computed(() => route.meta.title || '工作台')
 
@@ -114,7 +114,7 @@ const today = new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: '
         <img :src="auth.avatarUrl" alt="" />
         <div class="user-meta">
           <b>{{ auth.displayName }}</b>
-          <span>{{ auth.isAdmin ? '管理员' : '成员' }}</span>
+          <span>{{ auth.roleNames }}</span>
         </div>
         <NDropdown :options="userOptions" @select="onUserSelect" trigger="click" @click.stop>
           <NButton quaternary circle size="small" style="margin-left:auto" @click.stop>···</NButton>
@@ -131,7 +131,7 @@ const today = new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: '
           <svg v-else viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
         </button>
         <n-tag v-if="auth.guest" type="warning" size="small" :bordered="false">访客模式 · 数据不保存</n-tag>
-        <span class="faint small">{{ auth.displayName }} · {{ auth.guest ? '访客' : (auth.isAdmin ? '管理员' : '成员') }}</span>
+        <span class="faint small">{{ auth.displayName }} · {{ auth.roleNames }}</span>
         <span class="topbar-date">{{ today }}</span>
       </div>
       <div class="content-scroll"><router-view /></div>

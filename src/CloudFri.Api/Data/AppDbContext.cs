@@ -30,6 +30,9 @@ public class AppDbContext : DbContext
     public DbSet<MemberCert> MemberCerts => Set<MemberCert>();
     public DbSet<Bid> Bids => Set<Bid>();
     public DbSet<BidFile> BidFiles => Set<BidFile>();
+    public DbSet<Role> Roles => Set<Role>();
+    public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
+    public DbSet<UserRole> UserRoles => Set<UserRole>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -41,6 +44,9 @@ public class AppDbContext : DbContext
         b.Entity<ProjectMember>().HasIndex(x => new { x.ProjectId, x.MemberId }).IsUnique();
         b.Entity<Department>().HasIndex(x => x.Name).IsUnique();
         b.Entity<MemberDepartment>().HasIndex(x => new { x.MemberId, x.DepartmentId }).IsUnique();
+        b.Entity<Role>().HasIndex(x => x.Code).IsUnique();
+        b.Entity<RolePermission>().HasIndex(x => new { x.RoleId, x.Permission }).IsUnique();
+        b.Entity<UserRole>().HasIndex(x => new { x.UserId, x.RoleId }).IsUnique();
 
         b.Entity<Project>().Property(x => x.SubmitAmount).HasPrecision(18, 2);
         b.Entity<Project>().Property(x => x.ApprovedAmount).HasPrecision(18, 2);

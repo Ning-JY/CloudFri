@@ -288,11 +288,14 @@ public class LibraryDoc
     public DateTime UploadedAt { get; set; } = DateTime.Now;
 }
 
-/// <summary>部门（可维护）。成员与部门多对多（MemberDepartment），每名成员至多一个主部门。</summary>
+/// <summary>部门（可维护，两级）：ParentId 为空是一级部门（如公司），非空是其下二级部门；最多两级（业务层保证）。
+/// 成员与部门多对多（MemberDepartment），每名成员至多一个主部门，成员可挂一级或二级部门。</summary>
 public class Department
 {
     public int Id { get; set; }
     public string Name { get; set; } = "";
+    /// <summary>上级部门 Id（一级部门为空）。</summary>
+    public int? ParentId { get; set; }
     public int Sort { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.Now;
@@ -356,4 +359,33 @@ public class BidFile
     public long SizeBytes { get; set; }
     public string? UploadedBy { get; set; }
     public DateTime UploadedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>角色（权限管理）：预置 6 个（Code 为种子幂等键）+ 可自建。IsSystem 为超级管理员标记（不可删、不可改权限）。</summary>
+public class Role
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    /// <summary>预置角色代码（super_admin/sys_admin/dept_leader/member/finance/readonly），自建角色为空。</summary>
+    public string? Code { get; set; }
+    public bool IsSystem { get; set; }
+    public int Sort { get; set; }
+    public string? Remark { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>角色-权限码关联。Permission 为 Permissions 目录中的权限码。</summary>
+public class RolePermission
+{
+    public int Id { get; set; }
+    public int RoleId { get; set; }
+    public string Permission { get; set; } = "";
+}
+
+/// <summary>用户-角色关联（用户可挂多角色，权限取并集）。</summary>
+public class UserRole
+{
+    public int Id { get; set; }
+    public int UserId { get; set; }
+    public int RoleId { get; set; }
 }

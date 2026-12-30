@@ -58,7 +58,7 @@ const mf = ref({})
 const avatarTab = ref('M')
 const deptOptions = computed(() => departments.value
   .filter(d => d.isActive || (mf.value.departmentIds || []).includes(d.id))
-  .map(d => ({ label: d.name + (d.isActive ? '' : '（已停用）'), value: d.id })))
+  .map(d => ({ label: (d.parentName ? d.parentName + ' / ' : '') + d.name + (d.isActive ? '' : '（已停用）'), value: d.id })))
 const primaryOptions = computed(() => (mf.value.departmentIds || [])
   .map(id => departments.value.find(d => d.id === id)).filter(Boolean)
   .map(d => ({ label: d.name, value: d.id })))
@@ -187,9 +187,9 @@ const CERT_COLUMNS = [
   { title: '操作', key: 'act', width: 196, fixed: 'right', render: (r) => h('span', { style: 'display:inline-flex;align-items:center;gap:2px;white-space:nowrap' }, [
       r.fileName ? iconBtn('eye', 'blue', '预览', () => previewRef.value?.open(`/members/${certMember.value.id}/certs/${r.id}/file/download`, r.fileName)) : null,
       r.fileName ? iconBtn('download', 'green', '下载', () => downloadCert(r)) : null,
-      auth.isAdmin ? h(UploadBtn, { size: 'tiny', ghost: true, silent: true, label: r.fileName ? '重传' : '上传', upload: (f, p) => uploadCertFile(r, f, p), onDone: () => loadCerts() }) : null,
-      auth.isAdmin ? iconBtn('pencil', 'green', '编辑', () => openCert(r)) : null,
-      auth.isAdmin ? iconBtn('trash', 'red', '删除', () => delCert(r)) : null
+      auth.hasPerm('member:manage') ? h(UploadBtn, { size: 'tiny', ghost: true, silent: true, label: r.fileName ? '重传' : '上传', upload: (f, p) => uploadCertFile(r, f, p), onDone: () => loadCerts() }) : null,
+      auth.hasPerm('member:manage') ? iconBtn('pencil', 'green', '编辑', () => openCert(r)) : null,
+      auth.hasPerm('member:manage') ? iconBtn('trash', 'red', '删除', () => delCert(r)) : null
     ]) }
 ]
 
@@ -211,7 +211,7 @@ const MEMBER_COLUMNS = [
       ]) } },
   { title: '备注', key: 'remark', ellipsis: { tooltip: true }, render: (r) => r.remark || '—' },
   { title: '状态', key: 'isActive', width: 90, exportValue: (r) => r.isActive ? '在职' : '已停用', render: (r) => h(NTag, { size: 'small', type: r.isActive ? 'success' : 'default', bordered: false }, () => r.isActive ? '在职' : '已停用') },
-  ...(auth.isAdmin ? [{ title: '操作', key: 'act', width: 110, exportValue: () => '', render: (r) => h('div', { style: 'display:flex' }, [
+  ...(auth.hasPerm('member:manage') ? [{ title: '操作', key: 'act', width: 110, exportValue: () => '', render: (r) => h('div', { style: 'display:flex' }, [
     iconBtn('pencil', 'green', '编辑', () => openMember(r)),
     iconBtn('power', r.isActive ? 'orange' : 'green', r.isActive ? '停用' : '启用', () => toggleMember(r))
   ]) }] : [])
@@ -225,7 +225,7 @@ const memberColumns = computed(() => MEMBER_COLUMNS.filter(c => memberVisibleKey
     <div class="card">
       <div class="card-h"><h3>成员名单</h3><div class="sp"></div><span class="small faint">项目负责人与团队分工选择；点「证件」维护该成员的证件档案</span>
         <TableTools v-model="memberVisibleKeys" :cols="MEMBER_COLUMNS" :rows="members" filename="成员名单" storage-key="members" />
-        <n-button v-if="auth.isAdmin" type="primary" size="small" @click="openMember(null)">+ 新增成员</n-button></div>
+        <n-button v-if="auth.hasPerm('member:manage')" type="primary" size="small" @click="openMember(null)">+ 新增成员</n-button></div>
       <n-data-table table-layout="fixed" :columns="memberColumns" :data="pagedMembers" :bordered="false" :pagination="false" :row-props="memberRowProps" />
       <Pager v-model:page="pagerMembers.page.value" v-model:page-size="pagerMembers.pageSize.value" :total="members.length" />
     </div>
@@ -274,7 +274,7 @@ const memberColumns = computed(() => MEMBER_COLUMNS.filter(c => memberVisibleKey
         <div style="display:flex;align-items:center;margin-bottom:12px">
           <span class="small faint">有效期 90 天内标黄、已过期标红；无有效期视为长期</span>
           <div style="flex:1"></div>
-          <n-button v-if="auth.isAdmin" type="primary" size="small" @click="openCert(null)">+ 新增证件</n-button>
+          <n-button v-if="auth.hasPerm('member:manage')" type="primary" size="small" @click="openCert(null)">+ 新增证件</n-button>
         </div>
         <n-data-table table-layout="fixed" :columns="CERT_COLUMNS" :data="certs" :bordered="false" :pagination="false" :scroll-x="972" />
         <div v-if="!certs.length" class="faint small" style="padding:14px 0">暂无证件，点「新增证件」添加第一份</div>

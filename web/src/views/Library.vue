@@ -115,7 +115,7 @@ const ALL_COLUMNS = [
     iconBtn('eye', 'blue', '在线预览', () => openPreview(r)),
     iconBtn('pencil', 'green', '编辑（名称/分类/说明/置顶）', () => openEdit(r)),
     iconBtn('download', 'slate', '下载', () => download(r)),
-    ...(auth.isAdmin ? [iconBtn('trash', 'red', '删除', () => del(r))] : [])
+    ...(auth.hasPerm('library:delete') ? [iconBtn('trash', 'red', '删除', () => del(r))] : [])
   ]) }
 ]
 const visibleKeys = ref(ALL_COLUMNS.map(c => c.key))
@@ -138,7 +138,7 @@ const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.include
         <div style="flex:1"></div>
         <n-input v-model:value="q" placeholder="搜索资料名称" style="width:220px" clearable @update:value="load" />
         <TableTools v-model="visibleKeys" :cols="ALL_COLUMNS" :rows="rows" :fetch-all="fetchAllRows" filename="资料库" storage-key="library" />
-        <n-button type="primary" @click="upCat = cat || CATS[0]; showUpload = true">上传资料</n-button>
+        <n-button v-if="auth.hasPerm('library:create')" type="primary" @click="upCat = cat || CATS[0]; showUpload = true">上传资料</n-button>
       </div>
     </div>
     <div class="card" style="padding:6px 10px">

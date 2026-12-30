@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, watch, h } from 'vue'
 import { useRouter } from 'vue-router'
 import { NTag, NButton, useMessage, useDialog } from 'naive-ui'
+import { useAuthStore } from '../stores/auth'
 import api, { errMsg, getAll } from '../api'
 import { fmt, fmtSize, fileKind, iconBtn, thUnit, nameCell } from '../utils'
 import PreviewModal from '../components/PreviewModal.vue'
@@ -14,6 +15,7 @@ import { usePager } from '../composables/usePager'
 
 const router = useRouter()
 const message = useMessage()
+const auth = useAuthStore()
 const dialog = useDialog()
 const rows = ref([])
 const q = ref('')
@@ -115,12 +117,12 @@ const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.include
         <n-select v-model:value="type" :options="[{label:'全部类型',value:''},...TYPES.map(t=>({label:t,value:t}))]" style="width:140px" @update:value="load" />
         <div style="flex:1"></div>
         <span class="small faint">合同与项目为多对多：框架合同可挂多个项目，一个项目可挂主合同 + 补充协议</span>
-        <n-button type="primary" @click="openCreate">+ 新建合同</n-button>
+        <n-button v-if="auth.hasPerm('contract:create')" type="primary" @click="openCreate">+ 新建合同</n-button>
       </div>
     </div>
     <div class="card" style="padding:6px 10px;position:relative">
       <div style="position:absolute;top:13px;right:14px;z-index:6">
-        <TableTools v-model="visibleKeys" :cols="ALL_COLUMNS" :rows="rows" :fetch-all="fetchAllRows" filename="合同台账" storage-key="contracts" />
+        <TableTools export-perm="contract:export" v-model="visibleKeys" :cols="ALL_COLUMNS" :rows="rows" :fetch-all="fetchAllRows" filename="合同台账" storage-key="contracts" />
       </div>
       <n-data-table table-layout="fixed" :columns="columns" :data="pagedRows" :bordered="false" :pagination="false"
         :row-props="(row) => ({ style: 'cursor:pointer', onClick: () => router.push('/contracts/' + row.id) })" />

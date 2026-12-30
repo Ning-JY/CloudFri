@@ -111,5 +111,66 @@ public static class SeedData
         }
 
         await db.SaveChangesAsync();
+
+        await EnsureDepartmentsAndRolesAsync(db);
+    }
+
+    /// <summary>
+    /// 权限管理第一步种子（幂等，每次启动执行）：
+    /// 1) 部门两级：尚无任何二级部门时，建一级部门「宜宾项目策划咨询有限公司」并把现有部门挂到它下；
+    ///    已有二级部门则跳过（之后新建的一级部门不会被误挂，公司改名也不会重复建）。
+    /// 2) 预置 6 个角色：按 Code 幂等创建，权限码仅首次创建时写入（管理员后续改动不被覆盖）；
+    ///    超级管理员权限每次补齐为全量（其权限不可改）。
+    /// 3) 存量用户映射：无任何角色的用户，旧 Role=Admin → 超级管理员，否则 → 普通成员。
+    /// </summary>
+    private static async Task EnsureDepartmentsAndRolesAsync(AppDbContext db)
+    {
+        if (!await db.Departments.AnyAsync(x => x.ParentId != null))
+        {
+            var root = await db.Departments.FirstOrDefaultAsync(x => x.Name == "宜宾项目策划咨询有限公司");
+            if (root == null)
+            {
+                root = new Department { Name = "宜宾项目策划咨询有限公司", Sort = 0, ParentId = null };
+                db.Departments.Add(root);
+                await db.SaveChangesAsync();
+            }
+            var others = await db.Departments.Where(x => x.Id != root.Id && x.ParentId == null).ToListAsync();
+            foreach (var d in others) d.ParentId = root.Id;
+            if (others.Count > 0) await db.SaveChangesAsync();
+        }
+
+        foreach (var preset in Permissions.Presets)
+        {
+            var role = await db.Roles.FirstOrDefaultAsync(x => x.Code == preset.Code);
+            if (role == null)
+            {
+                role = new Role
+                {
+                    Name = preset.Name, Code = preset.Code, Sort = preset.Sort,
+                    Remark = preset.Remark, IsSystem = preset.Code == "super_admin"
+                };
+                db.Roles.Add(role);
+                await db.SaveChangesAsync();
+                foreach (var code in preset.Permissions)
+                    db.RolePermissions.Add(new RolePermission { RoleId = role.Id, Permission = code });
+                await db.SaveChangesAsync();
+            }
+            else if (role.IsSystem)
+            {
+                var have = await db.RolePermissions.Where(x => x.RoleId == role.Id)
+                    .Select(x => x.Permission).ToListAsync();
+                foreach (var code in Permissions.AllCodes.Except(have))
+                    db.RolePermissions.Add(new RolePermission { RoleId = role.Id, Permission = code });
+                await db.SaveChangesAsync();
+            }
+        }
+
+        var super = await db.Roles.FirstAsync(x => x.Code == "super_admin");
+        var member = await db.Roles.FirstAsync(x => x.Code == "member");
+        var usersNoRole = await db.Users
+            .Where(u => !db.UserRoles.Any(ur => ur.UserId == u.Id)).ToListAsync();
+        foreach (var u in usersNoRole)
+            db.UserRoles.Add(new UserRole { UserId = u.Id, RoleId = u.Role == "Admin" ? super.Id : member.Id });
+        if (usersNoRole.Count > 0) await db.SaveChangesAsync();
     }
 }

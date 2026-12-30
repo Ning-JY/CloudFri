@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, watch, h } from 'vue'
 import { useRouter } from 'vue-router'
 import { NTag, NButton, useMessage, useDialog } from 'naive-ui'
+import { useAuthStore } from '../stores/auth'
 import api, { errMsg, getAll } from '../api'
 import { fmt, priceOf, statusType, todayStr, thUnit, nameCell } from '../utils'
 import { useDicts } from '../stores/dicts'
@@ -11,6 +12,7 @@ import { usePager } from '../composables/usePager'
 
 const router = useRouter()
 const message = useMessage()
+const auth = useAuthStore()
 const dialog = useDialog()
 const rows = ref([])
 const members = ref([])
@@ -123,7 +125,7 @@ onMounted(async () => {
         <n-select v-model:value="professionalType" :options="[{label:'全部专业类型',value:''},...PROF_TYPES.map(t=>({label:t,value:t}))]" style="width:150px" @update:value="load" />
         <n-select v-model:value="ownerId" :options="[{label:'全部负责人',value:''},...members.map(m=>({label:m.name,value:m.id}))]" style="width:132px" @update:value="load" />
         <div style="flex:1"></div>
-        <n-button type="primary" @click="showCreate = true">+ 新建登记</n-button>
+        <n-button v-if="auth.hasPerm('project:create')" type="primary" @click="showCreate = true">+ 新建登记</n-button>
       </div>
       <div style="display:flex;gap:6px;margin-top:12px">
         <n-button v-for="s in ['', ...STATUSES]" :key="s" size="small" :type="status === s ? 'primary' : 'default'" :ghost="status !== s" @click="status = s; load()">{{ s || '全部' }}</n-button>
@@ -139,7 +141,7 @@ onMounted(async () => {
 
     <div class="card" style="padding:6px 10px;position:relative">
       <div style="position:absolute;top:13px;right:14px;z-index:6">
-        <TableTools v-model="visibleKeys" :cols="ALL_COLUMNS" :rows="rows" :fetch-all="fetchAllRows" filename="项目台账" storage-key="projects3" />
+        <TableTools export-perm="project:export" v-model="visibleKeys" :cols="ALL_COLUMNS" :rows="rows" :fetch-all="fetchAllRows" filename="项目台账" storage-key="projects3" />
       </div>
       <n-data-table table-layout="fixed" :columns="columns" :data="pagedRows" :loading="loading" :bordered="false" :pagination="false"
         :row-props="(row) => ({ style: 'cursor:pointer', onClick: () => router.push('/projects/' + row.id) })" />

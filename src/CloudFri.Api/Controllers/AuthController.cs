@@ -11,7 +11,22 @@ namespace CloudFri.Api.Controllers;
 public class AuthController : ControllerBase
 {
     private readonly AuthService _svc;
-    public AuthController(AuthService svc) => _svc = svc;
+    private readonly PermissionService _perm;
+    public AuthController(AuthService svc, PermissionService perm) { _svc = svc; _perm = perm; }
+
+    /// <summary>当前用户摘要（含角色名/角色 Id/权限码集合，前端菜单与按钮显隐用）。</summary>
+    private async Task<object> UserSummary(Entities.User user)
+    {
+        var access = await _perm.GetAccessAsync(user.Id);
+        return new
+        {
+            user.Id, user.UserName, user.DisplayName, user.Role, user.MemberId,
+            Roles = access?.RoleNames ?? Array.Empty<string>(),
+            RoleIds = access?.RoleIds ?? Array.Empty<int>(),
+            Permissions = access?.Permissions ?? Array.Empty<string>(),
+            IsSuperAdmin = access?.IsSuperAdmin ?? false
+        };
+    }
 
     // JwtBearer 默认会把 JWT 的 sub 映射为 NameIdentifier，FindFirstValue("sub") 取不到会抛错（改密码 500 的根因）
     private int CurrentUserId() =>
@@ -25,11 +40,7 @@ public class AuthController : ControllerBase
         var ip = !string.IsNullOrWhiteSpace(xff) ? xff.Split(',')[0].Trim() : HttpContext.Connection.RemoteIpAddress?.ToString();
         var (user, token) = await _svc.LoginAsync(req, ip);
         if (user == null) return Unauthorized(new { message = "用户名或密码不正确" });
-        return Ok(new
-        {
-            token,
-            user = new { user.Id, user.UserName, user.DisplayName, user.Role, user.MemberId }
-        });
+        return Ok(new { token, user = await UserSummary(user) });
     }
 
     [Authorize]
@@ -38,7 +49,7 @@ public class AuthController : ControllerBase
     {
         var user = await _svc.FindUserAsync(CurrentUserId());
         if (user == null) return Unauthorized();
-        return Ok(new { user.Id, user.UserName, user.DisplayName, user.Role, user.MemberId });
+        return Ok(await UserSummary(user));
     }
 
     /// <summary>个人中心详情：账号信息 + 关联成员信息（未关联成员时 Member 为 null）。</summary>

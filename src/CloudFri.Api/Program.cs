@@ -37,6 +37,8 @@ builder.Services.AddScoped<MemberCertService>();
 builder.Services.AddScoped<DepartmentService>();
 builder.Services.AddScoped<DictService>();
 builder.Services.AddScoped<UserService>();
+builder.Services.AddScoped<PermissionService>();
+builder.Services.AddScoped<RoleService>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddSingleton<FileStorage>();
 builder.Services.AddScoped<ProjectService>();

@@ -24,8 +24,9 @@ export function resetGuestDb() {
   db = {
     displayName: '访客',
     departments: [
-      { id: 1, name: '工程咨询事业部', sort: 1, isActive: true },
-      { id: 2, name: '协作人员', sort: 2, isActive: true }
+      { id: 3, name: '宜宾项目策划咨询有限公司', sort: 0, isActive: true, parentId: null, level: 1, parentName: null },
+      { id: 1, name: '工程咨询事业部', sort: 1, isActive: true, parentId: 3, level: 2, parentName: '宜宾项目策划咨询有限公司' },
+      { id: 2, name: '协作人员', sort: 2, isActive: true, parentId: 3, level: 2, parentName: '宜宾项目策划咨询有限公司' }
     ],
     members: [
       { id: 1, name: '演示负责人', gender: 'M', phone: '', departmentIds: [1, 2], primaryDepartmentId: 1, departments: [{ id: 1, name: '工程咨询事业部', isActive: true, isPrimary: true }, { id: 2, name: '协作人员', isActive: true, isPrimary: false }], department: '工程咨询事业部', remark: '', avatarPath: null, isActive: true, sort: 1 },
@@ -221,11 +222,11 @@ export function guestAdapter(config) {
 
   // ===== 账号 =====
   if (path === '/auth/profile' && method === 'get') {
-    return J({ id: 0, userName: 'guest', displayName: db.displayName, role: 'Member', memberId: null, createdAt: nowIso(), lastLoginAt: nowIso(), lastLoginIp: '—', member: null })
+    return J({ id: 0, userName: 'guest', displayName: db.displayName, role: 'Member', roles: ['访客'], roleIds: [], permissions: [], isSuperAdmin: false, memberId: null, createdAt: nowIso(), lastLoginAt: nowIso(), lastLoginIp: '—', member: null })
   }
   if (path === '/auth/profile' && method === 'put') {
     if (body?.displayName) db.displayName = body.displayName
-    return J({ id: 0, userName: 'guest', displayName: db.displayName, role: 'Member', memberId: null, createdAt: nowIso(), lastLoginAt: nowIso(), lastLoginIp: '—', member: null })
+    return J({ id: 0, userName: 'guest', displayName: db.displayName, role: 'Member', roles: ['访客'], roleIds: [], permissions: [], isSuperAdmin: false, memberId: null, createdAt: nowIso(), lastLoginAt: nowIso(), lastLoginIp: '—', member: null })
   }
   if (path === '/auth/change-password') return fail(config, 400, '访客模式下不能修改密码')
   if (path === '/reportgen/templates' && method === 'get') return J([{ id: 'cost-audit', name: '造价审核报告', category: '造价' }])
@@ -244,8 +245,8 @@ export function guestAdapter(config) {
       .map(d => ({ ...d, memberCount: db.members.filter(x => x.isActive && (x.departments || []).some(dd => dd.id === d.id)).length }))
     return J(rows)
   }
-  if (path === '/departments' && method === 'post') { const d = { id: nid(), name: body.name, sort: body.sort ?? 99, isActive: true }; db.departments.push(d); return J({ id: d.id }) }
-  if ((m = M(/^\/departments\/(\d+)$/)) && method === 'put') { const d = db.departments.find(x => x.id === +m[1]); if (d) Object.assign(d, { name: body.name, sort: body.sort }); return J({ id: +m[1] }) }
+  if (path === '/departments' && method === 'post') { const parent = db.departments.find(x => x.id === body.parentId); const d = { id: nid(), name: body.name, sort: body.sort ?? 99, isActive: true, parentId: body.parentId ?? null, level: body.parentId ? 2 : 1, parentName: parent?.name ?? null }; db.departments.push(d); return J({ id: d.id }) }
+  if ((m = M(/^\/departments\/(\d+)$/)) && method === 'put') { const d = db.departments.find(x => x.id === +m[1]); if (d) { const parent = db.departments.find(x => x.id === body.parentId); Object.assign(d, { name: body.name, sort: body.sort, parentId: body.parentId ?? null, level: body.parentId ? 2 : 1, parentName: parent?.name ?? null }) } return J({ id: +m[1] }) }
   if ((m = M(/^\/departments\/(\d+)\/toggle-active$/)) && method === 'post') { const d = db.departments.find(x => x.id === +m[1]); if (d) d.isActive = !d.isActive; return J({ id: +m[1], isActive: d ? d.isActive : true }) }
   // 成员部门形状：按 departmentIds/primaryDepartmentId 重算 departments 明细与主部门名（与后端投影一致）
   const shapeDepts = (mm) => {
@@ -308,8 +309,10 @@ export function guestAdapter(config) {
     const c = db.certs.find(x => x.id === +m[2] && x.memberId === +m[1]); if (!c) return notFound(config, '证件')
     c.fileName = null; c.sizeBytes = null; db.blobs.delete('cert:' + c.id); return J({ id: c.id })
   }
-  if (path === '/users' && method === 'get') return J([{ id: 0, userName: 'guest', displayName: db.displayName, role: 'Member', memberId: null, isActive: true, createdAt: nowIso(), lastLoginAt: nowIso(), lastLoginIp: '—' }])
+  if (path === '/users' && method === 'get') return J([{ id: 0, userName: 'guest', displayName: db.displayName, role: 'Member', roles: ['访客'], roleIds: [], memberId: null, isActive: true, createdAt: nowIso(), lastLoginAt: nowIso(), lastLoginIp: '—' }])
   if (path.startsWith('/users')) return J({ id: 0 })
+  if (path === '/roles' && method === 'get') return J([])
+  if (path.startsWith('/roles')) return J({ id: 0 })
 
   // ===== 工作台 / 统计 =====
   if (path === '/stats/dashboard' && method === 'get') return J(dashboard())

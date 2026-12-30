@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, watch, h } from 'vue'
 import { useRouter } from 'vue-router'
 import { NTag, useMessage } from 'naive-ui'
+import { useAuthStore } from '../stores/auth'
 import api, { errMsg, getAll } from '../api'
 import { fmt, statusType, todayStr, iconBtn, thUnit, nameCell } from '../utils'
 import TableTools from '../components/TableTools.vue'
@@ -16,6 +17,7 @@ const pagedRows = computed(() => rows.value)
 
 const router = useRouter()
 const message = useMessage()
+const auth = useAuthStore()
 const rows = ref([])
 const totals = ref({ feeTotal: 0, receivedTotal: 0, invoicedTotal: 0, projectCount: 0 })
 const totalMain = ref(0)
@@ -72,7 +74,7 @@ const INVOICE_COLUMNS = [
       r.invoiceFileName
         ? iconBtn('eye', 'blue', '预览发票：' + r.invoiceFileName, () => previewRef.value?.open(`/projects/${r.projectId}/receipts/${r.id}/invoice/download`, r.invoiceFileName))
         : h(UploadBtn, { size: 'tiny', ghost: true, silent: true, label: '上传发票', upload: (file, prog) => uploadInvoiceFor(r, file, prog), onDone: () => load() }),
-      r.isReceived ? null : iconBtn('check', 'green', '确认收款（今天到账）', () => confirmReceipt(r))
+      r.isReceived || !auth.hasPerm('fee:confirm') ? null : iconBtn('check', 'green', '确认收款（今天到账）', () => confirmReceipt(r))
     ]) }
 ]
 const contractRows = ref([])
@@ -177,8 +179,8 @@ const columns = computed(() => ALL_COLUMNS.filter(c => visibleKeys.value.include
         </n-radio-group>
         <span class="small faint">{{ dimension === 'invoice' ? '每行一张票，可编辑、上传发票、确认收款' : dimension === 'contract' ? '整行任意位置点击展开/收起项目分摊' : '按项目展示' }}</span>
         <div style="flex:1"></div>
-        <TableTools v-if="dimension === 'project'" v-model="visibleKeys" :cols="ALL_COLUMNS" :rows="rows" :fetch-all="fetchAllMain" filename="项目收费明细" storage-key="fees-main2" />
-        <n-button type="primary" @click="openAdd">+ 新增开票</n-button>
+        <TableTools export-perm="fee:export" v-if="dimension === 'project'" v-model="visibleKeys" :cols="ALL_COLUMNS" :rows="rows" :fetch-all="fetchAllMain" filename="项目收费明细" storage-key="fees-main2" />
+        <n-button v-if="auth.hasPerm('fee:create')" type="primary" @click="openAdd">+ 新增开票</n-button>
       </div>
     </div>
     <div class="card" style="padding:6px 10px">
