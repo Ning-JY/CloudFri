@@ -8,7 +8,12 @@ namespace CloudFri.Api.Services;
 public class ProjectService
 {
     private readonly AppDbContext _db;
-    public ProjectService(AppDbContext db) => _db = db;
+    private readonly DataScopeService _scope;
+    public ProjectService(AppDbContext db, DataScopeService scope) { _db = db; _scope = scope; }
+
+    /// <summary>项目是否在当前用户数据范围内（越权与不存在同样处理，接口返回 404）。</summary>
+    private async Task<bool> VisibleAsync([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] Project? p)
+        => p != null && (await _scope.CurrentAsync()).CanSee(p.DepartmentId);
 
     public record ProjectReq(
         string Name, string Client, string? ContactName, string? ContactPhone,
@@ -25,7 +30,9 @@ public class ProjectService
     /// <summary>台账列表（服务端分页）：rows 为当前页，total 为筛选后总数，sums 为筛选后全量合计（造价口径与前端 priceOf 一致）。</summary>
     public async Task<object> ListAsync(string? q = null, string? status = null, string? bizType = null, int? ownerId = null, int? year = null, int page = 1, int pageSize = 15, string? professionalType = null)
     {
+        var scope = await _scope.CurrentAsync();
         var query = _db.Projects.AsQueryable();
+        if (!scope.All) query = query.Where(x => x.DepartmentId == null || scope.DeptIds.Contains(x.DepartmentId.Value));
         if (!string.IsNullOrWhiteSpace(q))
             query = query.Where(x => x.Name.Contains(q) || x.Client.Contains(q) || x.Code.Contains(q));
         if (!string.IsNullOrEmpty(status)) query = query.Where(x => x.Status == status);
@@ -68,7 +75,7 @@ public class ProjectService
     public async Task<object?> DetailAsync(int id)
     {
         var p = await _db.Projects.FindAsync(id);
-        if (p == null) return null;
+        if (!await VisibleAsync(p)) return null;
 
         var team = await (from pm in _db.ProjectMembers
                           join m in _db.Members on pm.MemberId equals m.Id
@@ -190,8 +197,12 @@ public class ProjectService
     }
 
     /// <summary>新建项目：生成 ZJ-年份-序号 编号，并默认落库负责人分工行。报告编号重复时返回错误。</summary>
-    public async Task<(Project? Project, string? Error)> CreateAsync(ProjectReq req, string createdBy)
+    /// <summary>departmentIdOverride：中标生成项目时继承投标归属部门；为空则填创建人主部门，再为空填负责人主部门。</summary>
+    public async Task<(Project? Project, string? Error)> CreateAsync(ProjectReq req, string createdBy, int? departmentIdOverride = null)
     {
+        var departmentId = departmentIdOverride
+            ?? await _scope.PrimaryDepartmentOfUserAsync(_scope.CurrentUserId)
+            ?? await _scope.PrimaryDepartmentOfMemberAsync(req.OwnerMemberId);
         if (await ReportNoDuplicatedAsync(req.ReportNo))
             return (null, $"报告编号「{req.ReportNo!.Trim()}」已被其他项目使用，不能重复");
         var year = (req.AcceptedDate?.Year ?? DateTime.Now.Year);
@@ -210,6 +221,7 @@ public class ProjectService
                 ArchiveNo = string.IsNullOrWhiteSpace(req.ArchiveNo) ? null : req.ArchiveNo.Trim(),
                 SubmitAmount = req.SubmitAmount, ApprovedAmount = req.ApprovedAmount, Fee = req.Fee, Description = req.Description,
                 ReviewSubmitAmount = req.ReviewSubmitAmount,
+                DepartmentId = departmentId,
                 CreatedBy = createdBy
             };
             _db.Projects.Add(p);
@@ -236,7 +248,7 @@ public class ProjectService
     public async Task<(Project? Project, string? Error)> UpdateAsync(int id, ProjectReq req)
     {
         var p = await _db.Projects.FindAsync(id);
-        if (p == null) return (null, null);
+        if (!await VisibleAsync(p)) return (null, null);
         if (await ReportNoDuplicatedAsync(req.ReportNo, id))
             return (null, $"报告编号「{req.ReportNo!.Trim()}」已被其他项目使用，不能重复");
         p.Name = req.Name; p.Client = req.Client; p.ContactName = req.ContactName; p.ContactPhone = req.ContactPhone;
@@ -247,6 +259,8 @@ public class ProjectService
         p.SubmitAmount = req.SubmitAmount; p.ApprovedAmount = req.ApprovedAmount; p.Fee = req.Fee;
         p.ReviewSubmitAmount = req.ReviewSubmitAmount;
         p.Description = req.Description; p.UpdatedAt = DateTime.Now;
+        // 归属部门为空的存量项目，编辑时按负责人主部门补齐（已有归属不随负责人变动漂移）
+        p.DepartmentId ??= await _scope.PrimaryDepartmentOfMemberAsync(req.OwnerMemberId);
         await _db.SaveChangesAsync();
         return (p, null);
     }
@@ -258,7 +272,7 @@ public class ProjectService
     public async Task<string?> AssignReportNoAsync(int id)
     {
         var p = await _db.Projects.FindAsync(id);
-        if (p == null) return null;
+        if (!await VisibleAsync(p)) return null;
         var prefix = $"ZJ-{p.ReportDate?.Year ?? DateTime.Now.Year}-";
         // 取号后复查重复（并发取号可能拿到同一序号）：撞号则顺延一位再试
         for (var attempt = 0; attempt < 20; attempt++)
@@ -281,7 +295,7 @@ public class ProjectService
     public async Task<Project?> DeleteAsync(int id)
     {
         var p = await _db.Projects.FindAsync(id);
-        if (p == null) return null;
+        if (!await VisibleAsync(p)) return null;
         var files = await _db.ProjectFiles.Where(x => x.ProjectId == id).ToListAsync();
         var docs = await _db.ProjectDocs.Where(x => x.ProjectId == id).ToListAsync();
         var invoicePaths = await _db.Receipts.Where(x => x.ProjectId == id && x.InvoiceStoredPath != null)
@@ -310,7 +324,7 @@ public class ProjectService
     /// <summary>整体替换项目团队（角色 + 职责 + 占比）：项目不存在返回 false。</summary>
     public async Task<bool> SetTeamAsync(int id, List<TeamItem> items)
     {
-        if (!await _db.Projects.AnyAsync(x => x.Id == id)) return false;
+        if (!await VisibleAsync(await _db.Projects.FindAsync(id))) return false;
         _db.ProjectMembers.RemoveRange(_db.ProjectMembers.Where(x => x.ProjectId == id));
         foreach (var it in items)
             _db.ProjectMembers.Add(new ProjectMember { ProjectId = id, MemberId = it.MemberId, Role = it.Role, Duty = string.IsNullOrWhiteSpace(it.Duty) ? null : it.Duty.Trim(), Share = it.Share });
@@ -322,7 +336,7 @@ public class ProjectService
     /// 无人员（未选成员且未填姓名）的行直接丢弃；顺序按提交顺序落 Sort。</summary>
     public async Task<bool> SetSealsAsync(int id, List<SealItem> items)
     {
-        if (!await _db.Projects.AnyAsync(x => x.Id == id)) return false;
+        if (!await VisibleAsync(await _db.Projects.FindAsync(id))) return false;
         _db.ProjectSeals.RemoveRange(_db.ProjectSeals.Where(x => x.ProjectId == id));
         var sort = 0;
         foreach (var it in items)

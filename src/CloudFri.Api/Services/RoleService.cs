@@ -11,7 +11,8 @@ public class RoleService
     private readonly PermissionService _perm;
     public RoleService(AppDbContext db, PermissionService perm) { _db = db; _perm = perm; }
 
-    public record RoleReq(string Name, string? Remark, int Sort, string[]? Permissions);
+    /// <summary>DataScope：1=全部，2=本部门及下级，3=本部门；不传保持原值（新建默认本部门）。</summary>
+    public record RoleReq(string Name, string? Remark, int Sort, string[]? Permissions, int? DataScope = null);
 
     /// <summary>权限码目录（前端勾选树）：按分组返回。</summary>
     public object Catalog() => Permissions.All
@@ -30,6 +31,7 @@ public class RoleService
         return roles.Select(r => new
         {
             r.Id, r.Name, r.Code, r.IsSystem, r.Sort, r.Remark,
+            DataScope = r.IsSystem ? 1 : (r.DataScope ?? 3),
             Permissions = r.IsSystem ? Permissions.AllCodes
                 : perms.Where(p => p.RoleId == r.Id).Select(p => p.Permission).ToArray(),
             UserCount = userCounts.TryGetValue(r.Id, out var c) ? c : 0
@@ -41,7 +43,11 @@ public class RoleService
         var name = req.Name?.Trim();
         if (string.IsNullOrWhiteSpace(name)) return (null, "角色名称不能为空");
         if (await _db.Roles.AnyAsync(x => x.Name == name)) return (null, "已有同名角色");
-        var role = new Role { Name = name, Remark = req.Remark?.Trim(), Sort = req.Sort == 0 ? 99 : req.Sort };
+        var role = new Role
+        {
+            Name = name, Remark = req.Remark?.Trim(), Sort = req.Sort == 0 ? 99 : req.Sort,
+            DataScope = req.DataScope is >= 1 and <= 3 ? req.DataScope : 3
+        };
         _db.Roles.Add(role);
         await _db.SaveChangesAsync();
         await ReplacePermissionsAsync(role.Id, req.Permissions);
@@ -60,6 +66,7 @@ public class RoleService
         role.Name = name;
         role.Remark = req.Remark?.Trim();
         if (req.Sort != 0) role.Sort = req.Sort;
+        if (req.DataScope is >= 1 and <= 3) role.DataScope = req.DataScope;
         await _db.SaveChangesAsync();
         await ReplacePermissionsAsync(role.Id, req.Permissions);
         return (role, null);

@@ -7,14 +7,20 @@ namespace CloudFri.Api.Services;
 public class StatsService
 {
     private readonly AppDbContext _db;
-    public StatsService(AppDbContext db) => _db = db;
+    private readonly DataScopeService _scope;
+    public StatsService(AppDbContext db, DataScopeService scope) { _db = db; _scope = scope; }
 
     public async Task<object> DashboardAsync()
     {
-        var projects = await _db.Projects
+        var scope = await _scope.CurrentAsync();
+        var projQuery = _db.Projects.AsQueryable();
+        if (!scope.All) projQuery = projQuery.Where(x => x.DepartmentId == null || scope.DeptIds.Contains(x.DepartmentId.Value));
+        var projects = await projQuery
             .Select(p => new { p.Id, p.Code, p.Name, p.Client, p.BizType, p.Status, p.Fee, p.SubmitAmount, p.ApprovedAmount, p.AcceptedDate, p.OwnerMemberId })
             .ToListAsync();
-        var receipts = await _db.Receipts.Select(r => new { r.ProjectId, r.Amount, r.Date, r.IsReceived, r.ReceivedDate }).ToListAsync();
+        var visibleProjectIds = projects.Select(p => p.Id).ToHashSet();
+        var receipts = (await _db.Receipts.Select(r => new { r.ProjectId, r.Amount, r.Date, r.IsReceived, r.ReceivedDate }).ToListAsync())
+            .Where(r => visibleProjectIds.Contains(r.ProjectId)).ToList();
         var members = await _db.Members.Where(m => m.IsActive).Select(m => new { m.Id, m.Name }).ToListAsync();
 
         // 「已收」口径（v1.1 两段式）：只计已确认收款的记录；月度趋势按到账日期计

@@ -11,16 +11,23 @@ public class BidService
     private readonly AppDbContext _db;
     private readonly FileStorage _storage;
     private readonly ProjectService _projects;
+    private readonly DataScopeService _scope;
 
-    public BidService(AppDbContext db, FileStorage storage, ProjectService projects)
-    { _db = db; _storage = storage; _projects = projects; }
+    public BidService(AppDbContext db, FileStorage storage, ProjectService projects, DataScopeService scope)
+    { _db = db; _storage = storage; _projects = projects; _scope = scope; }
+
+    private async Task<bool> VisibleAsync([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] Bid? b)
+        => b != null && (await _scope.CurrentAsync()).CanSee(b.DepartmentId);
 
     public record BidReq(string Name, string Client, string? Agency, string? Deadline, string? OpenDate,
         decimal? LimitAmount, decimal? Deposit, decimal? WinAmount, string Status, int? OwnerMemberId, string? Note);
 
     public async Task<object> ListAsync(string? q, string? status, int? year, int? ownerId, int page, int pageSize)
     {
+        var scope = await _scope.CurrentAsync();
         var query = _db.Bids.AsQueryable();
+        if (!scope.All) query = query.Where(x => x.DepartmentId == null || scope.DeptIds.Contains(x.DepartmentId.Value));
+        var visibleQuery = query; // 汇总口径：可见范围内全部投标（不受搜索筛选影响，与原口径一致）
         if (!string.IsNullOrWhiteSpace(q))
             query = query.Where(b => b.Name.Contains(q) || b.Client.Contains(q) || (b.Agency != null && b.Agency.Contains(q)));
         if (!string.IsNullOrWhiteSpace(status)) query = query.Where(b => b.Status == status);
@@ -39,7 +46,7 @@ public class BidService
                               b.ProjectId,
                               FileCount = _db.BidFiles.Count(f => f.BidId == b.Id)
                           }).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
-        var all = await _db.Bids.ToListAsync();
+        var all = await visibleQuery.ToListAsync();
         var won = all.Count(b => b.Status == "已中标");
         var decided = all.Count(b => b.Status == "已中标" || b.Status == "未中标");
         return new
@@ -58,7 +65,7 @@ public class BidService
     public async Task<object?> DetailAsync(int id)
     {
         var b = await _db.Bids.FindAsync(id);
-        if (b == null) return null;
+        if (!await VisibleAsync(b)) return null;
         var ownerName = b.OwnerMemberId == null ? null
             : await _db.Members.Where(m => m.Id == b.OwnerMemberId).Select(m => m.Name).FirstOrDefaultAsync();
         var files = await _db.BidFiles.Where(f => f.BidId == id).OrderBy(f => f.Id)
@@ -96,7 +103,12 @@ public class BidService
     public async Task<(Bid? Bid, string? Error)> CreateAsync(BidReq req, string createdBy)
     {
         var err = Validate(req); if (err != null) return (null, err);
-        var b = new Bid { CreatedBy = createdBy };
+        var b = new Bid
+        {
+            CreatedBy = createdBy,
+            DepartmentId = await _scope.PrimaryDepartmentOfUserAsync(_scope.CurrentUserId)
+                ?? await _scope.PrimaryDepartmentOfMemberAsync(req.OwnerMemberId)
+        };
         Apply(b, req);
         _db.Bids.Add(b);
         await _db.SaveChangesAsync();
@@ -107,8 +119,9 @@ public class BidService
     {
         var err = Validate(req); if (err != null) return (null, err);
         var b = await _db.Bids.FindAsync(id);
-        if (b == null) return (null, null);
+        if (!await VisibleAsync(b)) return (null, null);
         Apply(b, req);
+        b.DepartmentId ??= await _scope.PrimaryDepartmentOfMemberAsync(req.OwnerMemberId);
         await _db.SaveChangesAsync();
         return (b, null);
     }
@@ -116,7 +129,7 @@ public class BidService
     public async Task<(Bid? Bid, string? Error)> DeleteAsync(int id)
     {
         var b = await _db.Bids.FindAsync(id);
-        if (b == null) return (null, null);
+        if (!await VisibleAsync(b)) return (null, null);
         var files = await _db.BidFiles.Where(f => f.BidId == id).ToListAsync();
         foreach (var f in files) FileStorage.TryDeletePhysical(f.StoredPath);
         _db.BidFiles.RemoveRange(files);
@@ -131,7 +144,7 @@ public class BidService
     public async Task<(BidFile? File, string? Error)> UploadAsync(int bidId, string category, IFormFile file, string uploadedBy)
     {
         if (!Categories.Contains(category)) return (null, "文件类别不正确");
-        if (!await _db.Bids.AnyAsync(b => b.Id == bidId)) return (null, "投标记录不存在");
+        if (!await VisibleAsync(await _db.Bids.FindAsync(bidId))) return (null, "投标记录不存在");
         var stored = await _storage.SaveAsync(file.OpenReadStream(), file.FileName, "bids", bidId.ToString());
         var bf = new BidFile
         {
@@ -144,7 +157,9 @@ public class BidService
     }
 
     public async Task<BidFile?> GetFileAsync(int bidId, int fileId)
-        => await _db.BidFiles.FirstOrDefaultAsync(f => f.Id == fileId && f.BidId == bidId);
+        => await VisibleAsync(await _db.Bids.FindAsync(bidId))
+            ? await _db.BidFiles.FirstOrDefaultAsync(f => f.Id == fileId && f.BidId == bidId)
+            : null;
 
     public async Task<bool> DeleteFileAsync(int bidId, int fileId)
     {
@@ -162,13 +177,13 @@ public class BidService
     public async Task<(int? ProjectId, string? Code, string? Error)> GenerateProjectAsync(int bidId, GenerateProjectReq req, string createdBy)
     {
         var b = await _db.Bids.FindAsync(bidId);
-        if (b == null) return (null, null, "投标记录不存在");
+        if (!await VisibleAsync(b)) return (null, null, "投标记录不存在");
         if (b.Status != "已中标") return (null, null, "只有已中标的投标才能生成项目");
         if (b.ProjectId != null) return (null, null, "已生成过项目，不能重复生成");
         var (p, error) = await _projects.CreateAsync(new ProjectService.ProjectReq(
             b.Name, b.Client, null, null, req.BizType, null, "编制中", b.OwnerMemberId,
             DateOnly.FromDateTime(DateTime.Now), null, null, null,
-            null, null, b.WinAmount ?? 0, b.Note, null, req.ProfessionalType, null), createdBy);
+            null, null, b.WinAmount ?? 0, b.Note, null, req.ProfessionalType, null), createdBy, b.DepartmentId);
         if (error != null || p == null) return (null, null, error ?? "生成项目失败");
         b.ProjectId = p.Id;
         b.UpdatedAt = DateTime.Now;

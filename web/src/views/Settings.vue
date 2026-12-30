@@ -7,6 +7,8 @@ import { avatarFor, iconBtn } from '../utils'
 import { useAuthStore } from '../stores/auth'
 import { useDicts } from '../stores/dicts'
 import TableTools from '../components/TableTools.vue'
+import { useMenusStore } from '../stores/menus'
+import { menuIcon, MENU_ICON_OPTIONS } from '../menuIcons'
 import Pager from '../components/Pager.vue'
 import { usePager } from '../composables/usePager'
 
@@ -17,6 +19,7 @@ const message = useMessage()
 const dialog = useDialog()
 const router = useRouter()
 const auth = useAuthStore()
+const menusStore = useMenusStore()
 const tab = ref('depts')
 const members = ref([])
 const departments = ref([])
@@ -35,6 +38,7 @@ async function loadAll() {
     users.value = u.data
   }
   if (auth.hasPerm('role:manage', 'user:manage')) await loadRoles()
+  if (auth.hasPerm('menu:manage')) await loadMenus()
 }
 onMounted(loadAll)
 
@@ -161,6 +165,12 @@ const roles = ref([])
 const permCatalog = ref([])
 const roleTarget = ref(null)
 const roleChecked = ref([])
+const roleScope = ref(3)
+const DATA_SCOPE_OPTIONS = [
+  { label: '全部数据', value: 1 },
+  { label: '本部门及下级', value: 2 },
+  { label: '本部门', value: 3 }
+]
 async function loadRoles() {
   try {
     const { data } = await api.get('/roles')
@@ -179,19 +189,20 @@ async function loadRoles() {
 function selectRole(r) {
   roleTarget.value = r
   roleChecked.value = [...(r.permissions || [])]
+  roleScope.value = r.dataScope ?? 3
 }
 const roleOptions = computed(() => roles.value.map(r => ({ label: r.name, value: r.id })))
 const showRole = ref(false)
 const rf = ref({})
 function openRole(r) {
-  rf.value = r ? { id: r.id, name: r.name, remark: r.remark || '', sort: r.sort } : { name: '', remark: '', sort: roles.value.length + 1 }
+  rf.value = r ? { id: r.id, name: r.name, remark: r.remark || '', sort: r.sort, dataScope: r.dataScope ?? 3 } : { name: '', remark: '', sort: roles.value.length + 1, dataScope: 3 }
   showRole.value = true
 }
 async function saveRole() {
   if (!rf.value.name || !rf.value.name.trim()) { message.warning('请填写角色名称'); return }
   try {
-    if (rf.value.id) await api.put('/roles/' + rf.value.id, { ...rf.value, permissions: roleTarget.value?.id === rf.value.id ? roleChecked.value : (roles.value.find(r => r.id === rf.value.id)?.permissions || []) })
-    else await api.post('/roles', { ...rf.value, permissions: [] })
+    if (rf.value.id) await api.put('/roles/' + rf.value.id, { ...rf.value, permissions: roleTarget.value?.id === rf.value.id ? roleChecked.value : (roles.value.find(r => r.id === rf.value.id)?.permissions || []), dataScope: roles.value.find(r => r.id === rf.value.id)?.dataScope })
+    else await api.post('/roles', { ...rf.value, permissions: [], dataScope: rf.value.dataScope ?? 3 })
     message.success('已保存'); showRole.value = false; await loadRoles()
   } catch (e) { message.error(errMsg(e)) }
 }
@@ -200,7 +211,7 @@ async function saveRolePerms() {
   try {
     await api.put('/roles/' + roleTarget.value.id, {
       name: roleTarget.value.name, remark: roleTarget.value.remark, sort: roleTarget.value.sort,
-      permissions: roleChecked.value
+      permissions: roleChecked.value, dataScope: roleScope.value
     })
     message.success('权限已保存，相关账号重新登录后生效')
     await loadRoles()
@@ -226,6 +237,109 @@ function togglePermGroup(group, checked) {
     : roleChecked.value.filter(c => !codes.includes(c))
 }
 
+
+// ---------- 菜单管理（菜单表驱动侧栏：改名/图标/排序/显隐/分组；系统菜单不可删可隐藏） ----------
+const menus = ref([])
+async function loadMenus() {
+  try {
+    const { data } = await api.get('/menus')
+    menus.value = data
+  } catch { menus.value = [] }
+}
+// 树形平铺：根级按 sort，目录子菜单紧随其后
+const menuRows = computed(() => {
+  const roots = menus.value.filter(m => !m.parentId).sort((a, b) => a.sort - b.sort || a.id - b.id)
+  const rows = []
+  for (const r of roots) {
+    rows.push({ ...r, depth: 0 })
+    if (r.type === '目录') {
+      menus.value.filter(m => m.parentId === r.id).sort((a, b) => a.sort - b.sort || a.id - b.id)
+        .forEach(c => rows.push({ ...c, depth: 1 }))
+    }
+  }
+  // 父目录被删等异常情况的孤儿菜单兜底展示
+  const shown = new Set(rows.map(r => r.id))
+  menus.value.filter(m => !shown.has(m.id)).forEach(m => rows.push({ ...m, depth: 1 }))
+  return rows
+})
+const showMenu = ref(false)
+const menuForm = ref({})
+const menuParentOptions = computed(() => [
+  { label: '无（根级）', value: null },
+  ...menus.value.filter(m => m.type === '目录').map(m => ({ label: m.name, value: m.id }))
+])
+function openMenu(m) {
+  menuForm.value = m
+    ? { id: m.id, name: m.name, icon: m.icon || 'file', sort: m.sort, visible: m.visible, parentId: m.parentId ?? null, type: m.type, path: m.path, isSystem: m.isSystem }
+    : { name: '', icon: 'folder', sort: menus.value.filter(x => !x.parentId).length + 1, visible: true, parentId: null, type: '目录' }
+  showMenu.value = true
+}
+async function saveMenu() {
+  if (!menuForm.value.name || !menuForm.value.name.trim()) { message.warning('请填写名称'); return }
+  try {
+    const body = { name: menuForm.value.name, icon: menuForm.value.icon, sort: menuForm.value.sort, visible: menuForm.value.visible, parentId: menuForm.value.type === '目录' ? null : menuForm.value.parentId }
+    if (menuForm.value.id) await api.put('/menus/' + menuForm.value.id, body)
+    else await api.post('/menus', body)
+    message.success('已保存，侧栏已刷新'); showMenu.value = false
+    await loadMenus(); menusStore.load()
+  } catch (e) { message.error(errMsg(e)) }
+}
+async function toggleMenuVisible(m) {
+  try {
+    await api.put('/menus/' + m.id, { name: m.name, icon: m.icon, sort: m.sort, visible: !m.visible, parentId: m.parentId ?? null })
+    await loadMenus(); menusStore.load()
+  } catch (e) { message.error(errMsg(e)) }
+}
+// 上移/下移：与同级相邻项交换 sort（同 sort 时先按当前顺序重排同级 sort 再交换）
+async function moveMenu(m, dir) {
+  const siblings = menus.value.filter(x => (x.parentId ?? null) === (m.parentId ?? null))
+    .sort((a, b) => a.sort - b.sort || a.id - b.id)
+  const idx = siblings.findIndex(x => x.id === m.id)
+  const swap = siblings[idx + dir]
+  if (!swap) return
+  try {
+    const ordered = [...siblings]
+    ;[ordered[idx], ordered[idx + dir]] = [ordered[idx + dir], ordered[idx]]
+    for (let i = 0; i < ordered.length; i++) {
+      const x = ordered[i]
+      if (x.sort !== i + 1) {
+        await api.put('/menus/' + x.id, { name: x.name, icon: x.icon, sort: i + 1, visible: x.visible, parentId: x.parentId ?? null })
+      }
+    }
+    await loadMenus(); menusStore.load()
+  } catch (e) { message.error(errMsg(e)) }
+}
+function delMenu(m) {
+  dialog.warning({
+    title: '删除目录', content: `删除目录「${m.name}」？`, positiveText: '删除', negativeText: '取消',
+    onPositiveClick: async () => {
+      try {
+        await api.delete('/menus/' + m.id)
+        message.success('已删除'); await loadMenus(); menusStore.load()
+      } catch (e) { message.error(errMsg(e)) }
+    }
+  })
+}
+const MENU_COLUMNS = [
+  { title: '名称', key: 'name', render: (r) => h('span', { style: `padding-left:${r.depth * 26}px;display:inline-flex;align-items:center;gap:7px;${r.visible ? '' : 'opacity:.45'}` }, [
+      h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', innerHTML: menuIcon(r.icon) }),
+      h(r.type === '目录' ? 'b' : 'span', r.name),
+      h(NTag, { size: 'tiny', bordered: false, type: r.type === '目录' ? 'success' : 'default' }, () => r.type),
+      r.isSystem ? h(NTag, { size: 'tiny', bordered: false, type: 'info' }, () => '系统') : null,
+      r.visible ? null : h(NTag, { size: 'tiny', bordered: false, type: 'warning' }, () => '已隐藏')
+    ]) },
+  { title: '路径', key: 'path', width: 150, render: (r) => r.path || '—' },
+  { title: '权限码', key: 'permission', width: 220, ellipsis: { tooltip: true }, render: (r) => r.permission || '全员可见' },
+  { title: '排序', key: 'sort', width: 70 },
+  { title: '操作', key: 'act', width: 210, render: (r) => h('div', { style: 'display:flex;align-items:center;gap:2px' }, [
+      iconBtn('chevron-up', 'blue', '上移', () => moveMenu(r, -1)),
+      iconBtn('chevron-down', 'blue', '下移', () => moveMenu(r, 1)),
+      iconBtn(r.visible ? 'eye' : 'eye-off', 'orange', r.visible ? '隐藏' : '显示', () => toggleMenuVisible(r)),
+      iconBtn('pencil', 'green', '编辑', () => openMenu(r)),
+      ...(!r.isSystem ? [iconBtn('trash', 'red', '删除目录', () => delMenu(r))] : [])
+    ]) }
+]
+
 const USER_COLUMNS = [
   { title: '用户名', key: 'userName' },
   { title: '显示名', key: 'displayName' },
@@ -250,11 +364,12 @@ const userColumns = computed(() => USER_COLUMNS.filter(c => userVisibleKeys.valu
 <template>
   <div>
     <div class="card" style="padding:10px 14px">
-      <n-tabs v-model:value="tab" type="segment" style="max-width:820px">
+      <n-tabs v-model:value="tab" type="segment" style="max-width:960px">
         <n-tab name="depts">部门管理</n-tab>
         <n-tab name="dicts">字典维护</n-tab>
         <n-tab name="users" v-if="auth.hasPerm('user:manage')">账号管理</n-tab>
         <n-tab name="roles" v-if="auth.hasPerm('role:manage')">角色权限</n-tab>
+        <n-tab name="menus" v-if="auth.hasPerm('menu:manage')">菜单管理</n-tab>
       </n-tabs>
     </div>
 
@@ -294,7 +409,7 @@ const userColumns = computed(() => USER_COLUMNS.filter(c => userVisibleKeys.valu
 
     <div class="card" v-if="tab === 'roles' && auth.hasPerm('role:manage')">
       <div class="card-h"><h3>角色权限</h3><div class="sp"></div>
-        <span class="small faint">勾选权限码后保存；账号重新登录后生效。超级管理员拥有全部权限、不可修改</span>
+        <span class="small faint">勾选权限码后保存；账号重新登录后生效。数据范围按部门隔离项目/合同/投标/资料库（收费与统计跟随），多角色取最大范围；未挂部门的账号看全部。超级管理员拥有全部权限、不可修改</span>
         <n-button type="primary" size="small" @click="openRole(null)">+ 新增角色</n-button></div>
       <div style="display:grid;grid-template-columns:250px 1fr;gap:16px;align-items:start">
         <div>
@@ -315,6 +430,8 @@ const userColumns = computed(() => USER_COLUMNS.filter(c => userVisibleKeys.valu
             <b>{{ roleTarget.name }}</b>
             <span class="small faint">{{ roleTarget.remark || '' }}</span>
             <div style="flex:1"></div>
+            <span class="small faint">数据范围</span>
+            <n-select v-model:value="roleScope" :options="DATA_SCOPE_OPTIONS" :disabled="roleTarget.isSystem" size="small" style="width:150px" />
             <n-button v-if="!roleTarget.isSystem" type="primary" size="small" @click="saveRolePerms">保存权限</n-button>
           </div>
           <div v-for="g in permCatalog" :key="g.group" style="border:1px solid var(--line-soft);border-radius:12px;padding:10px 14px;margin-bottom:10px">
@@ -334,11 +451,43 @@ const userColumns = computed(() => USER_COLUMNS.filter(c => userVisibleKeys.valu
       </div>
     </div>
 
+    <div class="card" v-if="tab === 'menus' && auth.hasPerm('menu:manage')">
+      <div class="card-h"><h3>菜单管理</h3><div class="sp"></div>
+        <span class="small faint">侧栏由菜单表驱动：可改名、换图标、排序、显隐、移入目录；系统菜单不可删（可隐藏），无对应权限码的用户看不到该菜单</span>
+        <n-button type="primary" size="small" @click="openMenu(null)">+ 新增目录</n-button></div>
+      <n-data-table table-layout="fixed" :columns="MENU_COLUMNS" :data="menuRows" :bordered="false" :pagination="false" />
+      <div v-if="!menuRows.length" class="faint small" style="padding:8px 0">暂无菜单</div>
+    </div>
+
+    <n-modal :mask-closable="false" v-model:show="showMenu" preset="card" :title="menuForm.id ? '编辑' + menuForm.type : '新增目录'" style="width:440px;max-width:94vw;border-radius:16px">
+      <n-form label-placement="top">
+        <n-form-item label="名称"><n-input v-model:value="menuForm.name" placeholder="菜单显示名称" /></n-form-item>
+        <n-grid :cols="2" :x-gap="12">
+          <n-form-item-gi label="图标">
+            <div style="display:flex;align-items:center;gap:8px;width:100%">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" v-html="menuIcon(menuForm.icon)"></svg>
+              <n-select v-model:value="menuForm.icon" :options="MENU_ICON_OPTIONS" style="flex:1" />
+            </div>
+          </n-form-item-gi>
+          <n-form-item-gi label="排序"><n-input-number v-model:value="menuForm.sort" style="width:100%" /></n-form-item-gi>
+        </n-grid>
+        <n-form-item v-if="menuForm.type === '菜单'" label="所属目录"><n-select v-model:value="menuForm.parentId" :options="menuParentOptions" /></n-form-item>
+        <n-form-item label="侧栏显示"><n-switch v-model:value="menuForm.visible" /></n-form-item>
+        <div v-if="menuForm.path" class="small faint">路径 {{ menuForm.path }}（系统定义，不可改）</div>
+      </n-form>
+      <template #footer><div style="display:flex;justify-content:flex-end;gap:10px">
+        <n-button @click="showMenu = false">取消</n-button><n-button type="primary" @click="saveMenu">保存</n-button>
+      </div></template>
+    </n-modal>
+
     <n-modal :mask-closable="false" v-model:show="showRole" preset="card" :title="rf.id ? '编辑角色' : '新增角色'" style="width:420px;border-radius:16px">
       <n-form label-placement="top">
         <n-form-item label="角色名称"><n-input v-model:value="rf.name" placeholder="如：审核人员" /></n-form-item>
         <n-form-item label="说明"><n-input v-model:value="rf.remark" placeholder="角色用途说明" /></n-form-item>
-        <n-form-item label="排序"><n-input-number v-model:value="rf.sort" style="width:100%" /></n-form-item>
+        <n-grid :cols="2" :x-gap="12">
+          <n-form-item-gi label="排序"><n-input-number v-model:value="rf.sort" style="width:100%" /></n-form-item-gi>
+          <n-form-item-gi label="数据范围"><n-select v-model:value="rf.dataScope" :options="DATA_SCOPE_OPTIONS" /></n-form-item-gi>
+        </n-grid>
       </n-form>
       <template #footer><div style="display:flex;justify-content:flex-end;gap:10px">
         <n-button @click="showRole = false">取消</n-button><n-button type="primary" @click="saveRole">保存</n-button>

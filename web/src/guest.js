@@ -29,9 +29,9 @@ export function resetGuestDb() {
       { id: 2, name: '协作人员', sort: 2, isActive: true, parentId: 3, level: 2, parentName: '宜宾项目策划咨询有限公司' }
     ],
     members: [
-      { id: 1, name: '演示负责人', gender: 'M', phone: '', departmentIds: [1, 2], primaryDepartmentId: 1, departments: [{ id: 1, name: '工程咨询事业部', isActive: true, isPrimary: true }, { id: 2, name: '协作人员', isActive: true, isPrimary: false }], department: '工程咨询事业部', remark: '', avatarPath: null, isActive: true, sort: 1 },
-      { id: 2, name: '演示成员甲', gender: 'F', phone: '', departmentIds: [1], primaryDepartmentId: 1, departments: [{ id: 1, name: '工程咨询事业部', isActive: true, isPrimary: true }], department: '工程咨询事业部', remark: '', avatarPath: null, isActive: true, sort: 2 },
-      { id: 3, name: '演示成员乙', gender: 'M', phone: '', departmentIds: [2], primaryDepartmentId: 2, departments: [{ id: 2, name: '协作人员', isActive: true, isPrimary: true }], department: '协作人员', remark: '', avatarPath: null, isActive: true, sort: 3 }
+      { id: 1, name: '演示负责人', gender: 'M', title: '部门负责人', phone: '', departmentIds: [1, 2], primaryDepartmentId: 1, departments: [{ id: 1, name: '工程咨询事业部', isActive: true, isPrimary: true }, { id: 2, name: '协作人员', isActive: true, isPrimary: false }], department: '工程咨询事业部', remark: '', avatarPath: null, isActive: true, sort: 1 },
+      { id: 2, name: '演示成员甲', gender: 'F', title: '造价工程师', phone: '', departmentIds: [1], primaryDepartmentId: 1, departments: [{ id: 1, name: '工程咨询事业部', isActive: true, isPrimary: true }], department: '工程咨询事业部', remark: '', avatarPath: null, isActive: true, sort: 2 },
+      { id: 3, name: '演示成员乙', gender: 'M', title: null, phone: '', departmentIds: [2], primaryDepartmentId: 2, departments: [{ id: 2, name: '协作人员', isActive: true, isPrimary: true }], department: '协作人员', remark: '', avatarPath: null, isActive: true, sort: 3 }
     ],
     dicts: Object.entries(DICT_FALLBACK).flatMap(([group, names]) => names.map((name, i) => ({ id: nid(), group, name, sort: i + 1, isActive: true }))),
     projects: [],       // { ..., team: [{memberId, role, duty, share}] }
@@ -254,7 +254,7 @@ export function guestAdapter(config) {
     const primary = ids.includes(mm.primaryDepartmentId) ? mm.primaryDepartmentId : (ids[0] ?? null)
     mm.primaryDepartmentId = primary
     mm.departments = ids.map(id => db.departments.find(d => d.id === id)).filter(Boolean)
-      .map(d => ({ id: d.id, name: d.name, isActive: d.isActive, isPrimary: d.id === primary }))
+      .map(d => ({ id: d.id, name: d.name, isActive: d.isActive, isPrimary: d.id === primary, parentId: d.parentId ?? null, parentName: d.parentName ?? null }))
       .sort((a, b) => (b.isPrimary - a.isPrimary))
     mm.department = mm.departments.find(d => d.isPrimary)?.name || null
     return mm
@@ -264,6 +264,10 @@ export function guestAdapter(config) {
     return J([...rows].sort((a, b) => a.sort - b.sort))
   }
   if (path === '/members' && method === 'post') { const mm = shapeDepts({ id: nid(), isActive: true, sort: db.members.length + 1, avatarPath: null, ...body }); db.members.push(mm); return J({ id: mm.id }) }
+  if ((m = M(/^\/members\/(\d+)$/)) && method === 'get') {
+    const mm = memberOf(+m[1]); if (!mm) return notFound(config, '人员')
+    return J({ ...mm, title: mm.title ?? null, createdAt: mm.createdAt || nowIso(), account: null })
+  }
   if ((m = M(/^\/members\/(\d+)$/)) && method === 'put') { const mm = memberOf(+m[1]); if (mm) { Object.assign(mm, body); shapeDepts(mm) } return J({ id: +m[1] }) }
   if ((m = M(/^\/members\/(\d+)\/toggle-active$/)) && method === 'post') { const mm = memberOf(+m[1]); if (mm) mm.isActive = !mm.isActive; return J({ id: +m[1] }) }
   // ===== 成员证件档案（访客模拟：文件存 blob，口径与后端一致） =====
@@ -313,6 +317,26 @@ export function guestAdapter(config) {
   if (path.startsWith('/users')) return J({ id: 0 })
   if (path === '/roles' && method === 'get') return J([])
   if (path.startsWith('/roles')) return J({ id: 0 })
+  // 菜单表（访客演示菜单，与种子一致并按访客权限过滤：无成员管理/基础设置）
+  if (path === '/menus/tree' && method === 'get') return J([
+    { id: 1, name: '工作', icon: null, sort: 1, type: '目录', children: [
+      { id: 11, parentId: 1, name: '工作台', path: '/', icon: 'home', sort: 1, visible: true, permission: null, type: '菜单' },
+      { id: 12, parentId: 1, name: '项目台账', path: '/projects', icon: 'list', sort: 2, visible: true, permission: 'project:view', type: '菜单' },
+      { id: 13, parentId: 1, name: '合同台账', path: '/contracts', icon: 'contract', sort: 3, visible: true, permission: 'contract:view', type: '菜单' },
+      { id: 14, parentId: 1, name: '投标台账', path: '/bids', icon: 'target', sort: 4, visible: true, permission: 'bid:view', type: '菜单' },
+      { id: 15, parentId: 1, name: '收费台账', path: '/fees', icon: 'fee', sort: 5, visible: true, permission: 'fee:view', type: '菜单' }
+    ] },
+    { id: 2, name: '办公', icon: null, sort: 2, type: '目录', children: [
+      { id: 21, parentId: 2, name: '流程模板', path: '/forms', icon: 'form', sort: 1, visible: true, permission: 'form:view', type: '菜单' },
+      { id: 22, parentId: 2, name: '资料库', path: '/library', icon: 'library', sort: 2, visible: true, permission: 'library:view', type: '菜单' },
+      { id: 24, parentId: 2, name: '报告生成', path: '/report-gen', icon: 'report', sort: 4, visible: true, permission: 'report:generate', type: '菜单' }
+    ] },
+    { id: 3, name: '分析', icon: null, sort: 3, type: '目录', children: [
+      { id: 31, parentId: 3, name: '统计分析', path: '/stats', icon: 'stats', sort: 1, visible: true, permission: 'stats:view', type: '菜单' },
+      { id: 32, parentId: 3, name: '收费测算', path: '/fee-calc', icon: 'calc', sort: 2, visible: true, permission: 'feecalc:use', type: '菜单' }
+    ] }
+  ])
+  if (path.startsWith('/menus')) return J([])
 
   // ===== 工作台 / 统计 =====
   if (path === '/stats/dashboard' && method === 'get') return J(dashboard())

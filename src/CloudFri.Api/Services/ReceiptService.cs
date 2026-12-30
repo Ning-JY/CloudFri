@@ -9,7 +9,15 @@ public class ReceiptService
 {
     private readonly AppDbContext _db;
     private readonly FileStorage _storage;
-    public ReceiptService(AppDbContext db, FileStorage storage) { _db = db; _storage = storage; }
+    private readonly DataScopeService _scope;
+    public ReceiptService(AppDbContext db, FileStorage storage, DataScopeService scope) { _db = db; _storage = storage; _scope = scope; }
+
+    /// <summary>收费跟随项目/合同归属：项目在数据范围内才可操作其开票记录。</summary>
+    private async Task<bool> ProjectVisibleAsync(int projectId)
+    {
+        var proj = await _db.Projects.FindAsync(projectId);
+        return proj != null && (await _scope.CurrentAsync()).CanSee(proj.DepartmentId);
+    }
 
     public record AllocReq(int ProjectId, decimal? Amount);
     public record ReceiptReq(DateOnly Date, decimal Amount, string? Method, string? Handler, string? Note, int? ContractId = null, string? InvoiceNo = null, List<AllocReq>? Allocations = null, string? Issuer = null);
@@ -32,7 +40,7 @@ public class ReceiptService
             return (allocs, $"分摊合计 {allocs.Sum(a => a.Amount!.Value):0.00} 元与整票金额 {total:0.00} 元不一致");
         foreach (var a in allocs)
         {
-            if (!await _db.Projects.AnyAsync(x => x.Id == a.ProjectId)) return (allocs, "分摊项目不存在");
+            if (!await ProjectVisibleAsync(a.ProjectId)) return (allocs, "分摊项目不存在");
             var err = await ValidateContractAsync(a.ProjectId, contractId);
             if (err != null) return (allocs, err);
         }
@@ -52,7 +60,8 @@ public class ReceiptService
     private async Task<string?> ValidateContractAsync(int projectId, int? contractId)
     {
         if (contractId is not int cid) return null;
-        if (!await _db.Contracts.AnyAsync(x => x.Id == cid))
+        var contract = await _db.Contracts.FindAsync(cid);
+        if (contract == null || !(await _scope.CurrentAsync()).CanSee(contract.DepartmentId))
             return "所选合同不存在";
         if (!await _db.ProjectContracts.AnyAsync(x => x.ProjectId == projectId && x.ContractId == cid))
             return "所选合同未关联到该项目";
@@ -62,7 +71,7 @@ public class ReceiptService
     /// <summary>新增开票：项目不存在返回 (null, null, true)。</summary>
     public async Task<(Receipt? Rec, string? Error, bool ProjectMissing)> CreateAsync(int projectId, ReceiptReq req)
     {
-        if (!await _db.Projects.AnyAsync(x => x.Id == projectId)) return (null, null, true);
+        if (!await ProjectVisibleAsync(projectId)) return (null, null, true);
         if (req.ContractId == null) return (null, "请选择所属合同（不选合同不能开票）", false);
         var error = await ValidateContractAsync(projectId, req.ContractId);
         if (error != null) return (null, error, false);
@@ -78,6 +87,7 @@ public class ReceiptService
     /// <summary>编辑开票记录：记录不存在返回 (null, null)；合同校验失败返回错误信息。</summary>
     public async Task<(Receipt? Rec, string? Error)> UpdateAsync(int projectId, int id, ReceiptEditReq req)
     {
+        if (!await ProjectVisibleAsync(projectId)) return (null, null);
         var r = await _db.Receipts.FirstOrDefaultAsync(x => x.Id == id);
         if (r == null) return (null, null);
         if (req.ContractId == null) return (null, "请选择所属合同（不选合同不能开票）");
@@ -106,6 +116,7 @@ public class ReceiptService
     /// <summary>确认收款：不存在返回 null。</summary>
     public async Task<Receipt?> ConfirmAsync(int projectId, int id, ConfirmReq req)
     {
+        if (!await ProjectVisibleAsync(projectId)) return null;
         var r = await _db.Receipts.FirstOrDefaultAsync(x => x.Id == id);
         if (r == null) return null;
         r.IsReceived = true;
@@ -117,6 +128,7 @@ public class ReceiptService
     /// <summary>删除开票记录（连带发票物理文件）：不存在返回 null。</summary>
     public async Task<Receipt?> DeleteAsync(int projectId, int id)
     {
+        if (!await ProjectVisibleAsync(projectId)) return null;
         var r = await _db.Receipts.FirstOrDefaultAsync(x => x.Id == id);
         if (r == null) return null;
         var invoicePath = r.InvoiceStoredPath;
@@ -132,6 +144,7 @@ public class ReceiptService
     /// <summary>上传/替换发票文件：记录不存在返回 null。</summary>
     public async Task<Receipt?> SaveInvoiceAsync(int projectId, int id, string fileName, Stream content, long size)
     {
+        if (!await ProjectVisibleAsync(projectId)) return null;
         var r = await _db.Receipts.FirstOrDefaultAsync(x => x.Id == id);
         if (r == null) return null;
         var oldPath = r.InvoiceStoredPath;
@@ -147,6 +160,7 @@ public class ReceiptService
     /// <summary>取记录的发票信息（供下载）：无记录或未上传发票返回 null。</summary>
     public async Task<Receipt?> GetInvoiceAsync(int projectId, int id)
     {
+        if (!await ProjectVisibleAsync(projectId)) return null;
         var r = await _db.Receipts.FirstOrDefaultAsync(x => x.Id == id);
         return r?.InvoiceStoredPath != null ? r : null;
     }
@@ -154,6 +168,7 @@ public class ReceiptService
     /// <summary>删除发票文件（记录保留、清空发票字段）：不存在返回 null。</summary>
     public async Task<Receipt?> DeleteInvoiceAsync(int projectId, int id)
     {
+        if (!await ProjectVisibleAsync(projectId)) return null;
         var r = await _db.Receipts.FirstOrDefaultAsync(x => x.Id == id);
         if (r == null) return null;
         var oldPath = r.InvoiceStoredPath;

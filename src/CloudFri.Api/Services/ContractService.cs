@@ -9,7 +9,12 @@ public class ContractService
 {
     private readonly AppDbContext _db;
     private readonly FileStorage _storage;
-    public ContractService(AppDbContext db, FileStorage storage) { _db = db; _storage = storage; }
+    private readonly DataScopeService _scope;
+    public ContractService(AppDbContext db, FileStorage storage, DataScopeService scope) { _db = db; _storage = storage; _scope = scope; }
+
+    private async Task<bool> VisibleAsync([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] Contract? c)
+        => c != null && (await _scope.CurrentAsync()).CanSee(c.DepartmentId);
+    private async Task<bool> VisibleByIdAsync(int id) => await VisibleAsync(await _db.Contracts.FindAsync(id));
 
     public record ContractReq(string? No, string Name, string Type, string? PartyA,
         decimal? Amount, string? AmountNote, DateOnly? SignDate, string? Status);
@@ -17,7 +22,9 @@ public class ContractService
 
     public async Task<object> ListAsync(string? q = null, string? type = null, int page = 1, int pageSize = 15)
     {
+        var scope = await _scope.CurrentAsync();
         var query = _db.Contracts.AsQueryable();
+        if (!scope.All) query = query.Where(x => x.DepartmentId == null || scope.DeptIds.Contains(x.DepartmentId.Value));
         if (!string.IsNullOrWhiteSpace(q))
             query = query.Where(x => x.Name.Contains(q) || x.No.Contains(q) || (x.PartyA != null && x.PartyA.Contains(q)));
         if (!string.IsNullOrEmpty(type)) query = query.Where(x => x.Type == type);
@@ -41,7 +48,7 @@ public class ContractService
     public async Task<object?> DetailAsync(int id)
     {
         var c = await _db.Contracts.FindAsync(id);
-        if (c == null) return null;
+        if (!await VisibleAsync(c)) return null;
 
         var files = await _db.ContractFiles.Where(f => f.ContractId == id)
             .OrderByDescending(f => f.UploadedAt)
@@ -86,6 +93,7 @@ public class ContractService
         var no = req.No?.Trim();
         if (!string.IsNullOrEmpty(no) && await _db.Contracts.AnyAsync(x => x.No == no))
             return (null, "合同编号已存在");
+        var departmentId = await _scope.PrimaryDepartmentOfUserAsync(_scope.CurrentUserId);
         var autoPrefix = $"HT-{req.SignDate?.Year ?? DateTime.Now.Year}-";
         for (var attempt = 0; ; attempt++)
         {
@@ -100,6 +108,7 @@ public class ContractService
             {
                 No = no, Name = req.Name, Type = req.Type, PartyA = req.PartyA,
                 Amount = req.Amount, AmountNote = req.AmountNote, SignDate = req.SignDate, Status = req.Status,
+                DepartmentId = departmentId,
                 CreatedBy = createdBy
             };
             _db.Contracts.Add(c);
@@ -121,7 +130,7 @@ public class ContractService
     public async Task<(Contract? Contract, string? Error)> UpdateAsync(int id, ContractReq req)
     {
         var c = await _db.Contracts.FindAsync(id);
-        if (c == null) return (null, null);
+        if (!await VisibleAsync(c)) return (null, null);
         var no = req.No?.Trim();
         if (string.IsNullOrEmpty(no)) return (null, "合同编号不能为空");
         if (await _db.Contracts.AnyAsync(x => x.No == no && x.Id != id))
@@ -139,7 +148,7 @@ public class ContractService
     public async Task<(Contract? Contract, string? Error)> DeleteAsync(int id)
     {
         var c = await _db.Contracts.FindAsync(id);
-        if (c == null) return (null, null);
+        if (!await VisibleAsync(c)) return (null, null);
         var receiptCount = await _db.Receipts.CountAsync(x => x.ContractId == id);
         if (receiptCount > 0)
             return (null, $"该合同名下有 {receiptCount} 条开票/收款记录，不能删除；请先删除这些记录或改挂到其他合同");
@@ -156,6 +165,7 @@ public class ContractService
 
     public async Task<object> FilesAsync(int id)
     {
+        if (!await VisibleByIdAsync(id)) return new List<object>();
         return await _db.ContractFiles.Where(f => f.ContractId == id)
             .OrderByDescending(f => f.UploadedAt)
             .Select(f => new { f.Id, f.FileName, f.SizeBytes, f.UploadedBy, f.UploadedAt }).ToListAsync();
@@ -164,7 +174,7 @@ public class ContractService
     /// <summary>保存合同附件到存储区并落库：合同不存在返回 null。</summary>
     public async Task<ContractFile?> SaveFileAsync(int id, string fileName, Stream content, long size, string uploadedBy)
     {
-        if (!await _db.Contracts.AnyAsync(x => x.Id == id)) return null;
+        if (!await VisibleByIdAsync(id)) return null;
         var stored = await _storage.SaveAsync(content, fileName, "contracts", id.ToString());
         var cf = new ContractFile
         {
@@ -178,7 +188,9 @@ public class ContractService
 
     /// <summary>取附件记录（供下载）：不存在返回 null。</summary>
     public async Task<ContractFile?> GetFileAsync(int id, int fileId)
-        => await _db.ContractFiles.FirstOrDefaultAsync(x => x.Id == fileId && x.ContractId == id);
+        => await VisibleByIdAsync(id)
+            ? await _db.ContractFiles.FirstOrDefaultAsync(x => x.Id == fileId && x.ContractId == id)
+            : null;
 
     /// <summary>删除附件（记录 + 物理文件）：不存在返回 null。</summary>
     public async Task<ContractFile?> DeleteFileAsync(int id, int fileId)
@@ -196,8 +208,10 @@ public class ContractService
     /// <summary>关联项目：合同或项目不存在返回 (false, null, true)；已关联返回错误信息。</summary>
     public async Task<(bool Linked, string? Error, bool Missing)> LinkAsync(int id, LinkReq req)
     {
-        if (!await _db.Contracts.AnyAsync(x => x.Id == id)) return (false, null, true);
-        if (!await _db.Projects.AnyAsync(x => x.Id == req.ProjectId)) return (false, null, true);
+        if (!await VisibleByIdAsync(id)) return (false, null, true);
+        var scope = await _scope.CurrentAsync();
+        var proj = await _db.Projects.FindAsync(req.ProjectId);
+        if (proj == null || !scope.CanSee(proj.DepartmentId)) return (false, null, true);
         if (await _db.ProjectContracts.AnyAsync(x => x.ContractId == id && x.ProjectId == req.ProjectId))
             return (false, "已关联该项目", false);
         _db.ProjectContracts.Add(new ProjectContract { ContractId = id, ProjectId = req.ProjectId, IsPrimary = req.IsPrimary });
@@ -208,6 +222,7 @@ public class ContractService
     /// <summary>取消关联：不存在返回 false。</summary>
     public async Task<bool> UnlinkAsync(int id, int projectId)
     {
+        if (!await VisibleByIdAsync(id)) return false;
         var pc = await _db.ProjectContracts.FirstOrDefaultAsync(x => x.ContractId == id && x.ProjectId == projectId);
         if (pc == null) return false;
         _db.ProjectContracts.Remove(pc);

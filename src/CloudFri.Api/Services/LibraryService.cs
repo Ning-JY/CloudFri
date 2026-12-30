@@ -9,13 +9,19 @@ public class LibraryService
 {
     private readonly AppDbContext _db;
     private readonly FileStorage _storage;
-    public LibraryService(AppDbContext db, FileStorage storage) { _db = db; _storage = storage; }
+    private readonly DataScopeService _scope;
+    public LibraryService(AppDbContext db, FileStorage storage, DataScopeService scope) { _db = db; _storage = storage; _scope = scope; }
+
+    private async Task<bool> VisibleAsync([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] LibraryDoc? d)
+        => d != null && (await _scope.CurrentAsync()).CanSee(d.DepartmentId);
 
     public record LibReq(string Name, string Category, string? Description, bool IsPinned);
 
     public async Task<object> ListAsync(string? category = null, string? q = null, int page = 1, int pageSize = 15)
     {
+        var scope = await _scope.CurrentAsync();
         var query = _db.LibraryDocs.AsQueryable();
+        if (!scope.All) query = query.Where(x => x.DepartmentId == null || scope.DeptIds.Contains(x.DepartmentId.Value));
         if (!string.IsNullOrEmpty(category)) query = query.Where(x => x.Category == category);
         if (!string.IsNullOrWhiteSpace(q)) query = query.Where(x => x.Name.Contains(q));
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 100000);
@@ -31,7 +37,7 @@ public class LibraryService
     public async Task<LibraryDoc?> UpdateAsync(int id, LibReq req)
     {
         var d = await _db.LibraryDocs.FindAsync(id);
-        if (d == null) return null;
+        if (!await VisibleAsync(d)) return null;
         d.Name = req.Name; d.Category = req.Category;
         d.Description = string.IsNullOrWhiteSpace(req.Description) ? null : req.Description;
         d.IsPinned = req.IsPinned;
@@ -49,6 +55,7 @@ public class LibraryService
             Category = category,
             Format = Path.GetExtension(fileName).TrimStart('.').ToUpperInvariant(),
             StoredPath = stored, SizeBytes = size,
+            DepartmentId = await _scope.PrimaryDepartmentOfUserAsync(_scope.CurrentUserId),
             UploadedBy = userName
         };
         _db.LibraryDocs.Add(doc);
@@ -57,13 +64,17 @@ public class LibraryService
     }
 
     /// <summary>取资料记录（供下载）：不存在返回 null。</summary>
-    public async Task<LibraryDoc?> GetAsync(int id) => await _db.LibraryDocs.FindAsync(id);
+    public async Task<LibraryDoc?> GetAsync(int id)
+    {
+        var d = await _db.LibraryDocs.FindAsync(id);
+        return await VisibleAsync(d) ? d : null;
+    }
 
     /// <summary>删除资料（记录 + 物理文件）：不存在返回 null。</summary>
     public async Task<LibraryDoc?> DeleteAsync(int id)
     {
         var d = await _db.LibraryDocs.FindAsync(id);
-        if (d == null) return null;
+        if (!await VisibleAsync(d)) return null;
         _db.LibraryDocs.Remove(d);
         await _db.SaveChangesAsync();
         FileStorage.TryDeletePhysical(d.StoredPath);

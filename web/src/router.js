@@ -17,10 +17,11 @@ const routes = [
       { path: 'forms', name: 'forms', component: () => import('./views/Forms.vue'), meta: { perm: 'form:view', title: '流程模板' } },
       { path: 'library', name: 'library', component: () => import('./views/Library.vue'), meta: { perm: 'library:view', title: '资料库' } },
       { path: 'members', name: 'members', component: () => import('./views/Members.vue'), meta: { perm: 'member:manage', title: '成员管理' } },
+      { path: 'members/:id', name: 'member-detail', component: () => import('./views/MemberDetail.vue'), meta: { perm: ['member:view', 'member:manage'], title: '人员详情' } },
       { path: 'report-gen', name: 'report-gen', component: () => import('./views/ReportGen.vue'), meta: { perm: 'report:generate', title: '报告生成' } },
       { path: 'stats', name: 'stats', component: () => import('./views/Stats.vue'), meta: { perm: 'stats:view', title: '统计分析' } },
       { path: 'fee-calc', name: 'fee-calc', component: () => import('./views/FeeCalc.vue'), meta: { perm: 'feecalc:use', title: '收费测算' } },
-      { path: 'settings', name: 'settings', component: () => import('./views/Settings.vue'), meta: { perm: ['dept:manage','user:manage','role:manage','settings:dict'], title: '基础设置' } },
+      { path: 'settings', name: 'settings', component: () => import('./views/Settings.vue'), meta: { perm: ['dept:manage','user:manage','role:manage','menu:manage','settings:dict'], title: '基础设置' } },
       { path: 'profile', name: 'profile', component: () => import('./views/Profile.vue'), meta: { title: '个人中心' } }
     ]
   },
@@ -38,7 +39,7 @@ router.beforeEach((to) => {
   if (to.meta.perm) {
     const need = Array.isArray(to.meta.perm) ? to.meta.perm : [to.meta.perm]
     if (guest) {
-      const guestPerms = ['project:view','contract:view','fee:view','bid:view','form:view','library:view','report:generate','stats:view','feecalc:use']
+      const guestPerms = ['project:view','contract:view','fee:view','bid:view','form:view','library:view','report:generate','stats:view','feecalc:use','member:view']
       if (!need.some(c => guestPerms.includes(c))) return { name: 'home' }
     } else {
       let u = null

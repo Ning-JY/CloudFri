@@ -7,13 +7,17 @@ namespace CloudFri.Api.Services;
 public class FeeService
 {
     private readonly AppDbContext _db;
-    public FeeService(AppDbContext db) => _db = db;
+    private readonly DataScopeService _scope;
+    public FeeService(AppDbContext db, DataScopeService scope) { _db = db; _scope = scope; }
 
     /// <summary>收费台账：每项目的应收/已收/待收与最近收款（服务端分页；totals 按全部项目算）。</summary>
     public async Task<object> OverviewAsync(int page = 1, int pageSize = 15)
     {
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 100000);
-        var all = await _db.Projects.OrderByDescending(x => x.AcceptedDate)
+        var scope = await _scope.CurrentAsync();
+        var projQuery = _db.Projects.AsQueryable();
+        if (!scope.All) projQuery = projQuery.Where(x => x.DepartmentId == null || scope.DeptIds.Contains(x.DepartmentId.Value));
+        var all = await projQuery.OrderByDescending(x => x.AcceptedDate)
             .Select(p => new
             {
                 p.Id, p.Code, p.Name, p.Client, p.Status, p.Fee,
@@ -45,10 +49,18 @@ public class FeeService
     /// 已开票/已收按分摊且票据指定了本合同归集）；未关联合同的项目归入一行。</summary>
     public async Task<object> ByContractAsync()
     {
-        var contracts = await _db.Contracts.OrderByDescending(c => c.SignDate).ThenByDescending(c => c.Id)
+        var scope = await _scope.CurrentAsync();
+        var contractQuery = _db.Contracts.AsQueryable();
+        var projectQuery = _db.Projects.AsQueryable();
+        if (!scope.All)
+        {
+            contractQuery = contractQuery.Where(x => x.DepartmentId == null || scope.DeptIds.Contains(x.DepartmentId.Value));
+            projectQuery = projectQuery.Where(x => x.DepartmentId == null || scope.DeptIds.Contains(x.DepartmentId.Value));
+        }
+        var contracts = await contractQuery.OrderByDescending(c => c.SignDate).ThenByDescending(c => c.Id)
             .Select(c => new { c.Id, c.No, c.Name, c.PartyA, c.Amount }).ToListAsync();
         var links = await _db.ProjectContracts.ToListAsync();
-        var projects = await _db.Projects.Select(p => new { p.Id, p.Code, p.Name, p.Client, p.Status, p.Fee }).ToListAsync();
+        var projects = await projectQuery.Select(p => new { p.Id, p.Code, p.Name, p.Client, p.Status, p.Fee }).ToListAsync();
         var allocs = await (from a in _db.ReceiptAllocations
                             join r in _db.Receipts on a.ReceiptId equals r.Id
                             select new { a.ProjectId, Amount = a.Amount ?? 0, r.ContractId, r.IsReceived }).ToListAsync();
@@ -108,15 +120,21 @@ public class FeeService
         if (!string.IsNullOrWhiteSpace(q))
             query = query.Where(x => x.p.Name.Contains(q) || x.p.Code.Contains(q)
                 || (x.c != null && (x.c.No.Contains(q) || x.c.Name.Contains(q))));
-        var allRows = await query.OrderByDescending(x => x.r.Date).ThenByDescending(x => x.r.Id)
+        var scope = await _scope.CurrentAsync();
+        var rawRows = await query.OrderByDescending(x => x.r.Date).ThenByDescending(x => x.r.Id)
             .Select(x => new
             {
+                ProjectDeptId = x.p.DepartmentId,
+                ContractDeptId = x.c != null ? x.c.DepartmentId : null,
                 x.r.Id, x.r.Date, x.r.Amount, x.r.Method, x.r.Handler, x.r.Note, x.r.InvoiceNo, x.r.Issuer, x.r.InvoiceFileName, x.r.IsReceived, x.r.ReceivedDate,
                 x.r.ProjectId, ProjectCode = x.p.Code, ProjectName = x.p.Name,
                 x.r.ContractId,
                 ContractNo = x.c != null ? x.c.No : null,
                 ContractName = x.c != null ? x.c.Name : null
             }).ToListAsync();
+        // 收费跟随合同/项目归属：合同或主项目任一在可见范围内即显示（分摊项目在项目详情里另行跟随项目）
+        var allRows = rawRows.Where(x => scope.CanSee(x.ContractDeptId) && x.ContractDeptId != null
+            || scope.CanSee(x.ProjectDeptId)).ToList();
         // 合计（total/receivedTotal/count）按筛选后全量算，rows 只回当前页
         var pageRows = allRows.Skip((page - 1) * pageSize).Take(pageSize).ToList();
         var pageIds = pageRows.Select(x => x.Id).ToList();

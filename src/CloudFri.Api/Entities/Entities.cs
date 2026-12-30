@@ -22,6 +22,8 @@ public class Member
     public int Id { get; set; }
     public string Name { get; set; } = "";
     public string Gender { get; set; } = "M";
+    /// <summary>职务（如：部长/项目负责人/造价工程师），人员详情页展示。</summary>
+    public string? Title { get; set; }
     public string? Phone { get; set; }
     public string? Remark { get; set; }
     public string? AvatarPath { get; set; }
@@ -70,6 +72,8 @@ public class Project
     public string? Scale { get; set; }
     public string Status { get; set; } = "编制中";
     public int? OwnerMemberId { get; set; }
+    /// <summary>归属部门（数据权限隔离用）：新建时填创建人主部门，存量按负责人主部门回填；为空 = 全员可见。</summary>
+    public int? DepartmentId { get; set; }
     public DateOnly? AcceptedDate { get; set; }
     public DateOnly? DueDate { get; set; }
     public DateOnly? ReportDate { get; set; }
@@ -125,6 +129,8 @@ public class Contract
     public string? AmountNote { get; set; }
     public DateOnly? SignDate { get; set; }
     public string? Status { get; set; }
+    /// <summary>归属部门（数据权限隔离用）：新建时填创建人主部门，存量按关联项目/创建人回填；为空 = 全员可见。</summary>
+    public int? DepartmentId { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.Now;
     /// <summary>创建人（登录账号显示名，新建时写入）。</summary>
     public string? CreatedBy { get; set; }
@@ -284,6 +290,8 @@ public class LibraryDoc
     public string? Description { get; set; }
     public string StoredPath { get; set; } = "";
     public long SizeBytes { get; set; }
+    /// <summary>归属部门（数据权限隔离用）：上传时填上传人主部门，存量按上传人回填；为空 = 全员可见（公共资料）。</summary>
+    public int? DepartmentId { get; set; }
     public string? UploadedBy { get; set; }
     public DateTime UploadedAt { get; set; } = DateTime.Now;
 }
@@ -340,6 +348,8 @@ public class Bid
     public decimal? WinAmount { get; set; }
     public string Status { get; set; } = "报名中";
     public int? OwnerMemberId { get; set; }
+    /// <summary>归属部门（数据权限隔离用）：新建时填创建人主部门，存量按负责人主部门回填；为空 = 全员可见。</summary>
+    public int? DepartmentId { get; set; }
     public string? Note { get; set; }
     /// <summary>已生成的项目 Id（中标一键生成后写入）。</summary>
     public int? ProjectId { get; set; }
@@ -369,6 +379,8 @@ public class Role
     /// <summary>预置角色代码（super_admin/sys_admin/dept_leader/member/finance/readonly），自建角色为空。</summary>
     public string? Code { get; set; }
     public bool IsSystem { get; set; }
+    /// <summary>数据范围：1=全部，2=本部门及下级，3=本部门（见 DataScopeService）。为空表示尚未设置，种子按预置默认补齐。</summary>
+    public int? DataScope { get; set; }
     public int Sort { get; set; }
     public string? Remark { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.Now;
@@ -388,4 +400,27 @@ public class UserRole
     public int Id { get; set; }
     public int UserId { get; set; }
     public int RoleId { get; set; }
+}
+
+/// <summary>
+/// 菜单表（仿 EnterpriseMS SysMenu）：Type=目录（分组，无 Path）/ 菜单（对应前端真实路由 Path）。
+/// Permission 为关联权限码（多个逗号分隔、任一命中即可见，为空全员可见）；Visible=false 侧栏不显示（菜单管理里可见）。
+/// Code 为种子幂等键（系统菜单/目录），IsSystem 的菜单不可删（可隐藏/改名/排序/移组），自建目录为空时可删。
+/// Icon 存前端图标注册表键名（web/src/menuIcons.js）。
+/// </summary>
+public class Menu
+{
+    public int Id { get; set; }
+    public int? ParentId { get; set; }
+    public string Name { get; set; } = "";
+    public string? Path { get; set; }
+    public string? Icon { get; set; }
+    public int Sort { get; set; }
+    public bool Visible { get; set; } = true;
+    public string? Permission { get; set; }
+    /// <summary>目录 / 菜单。</summary>
+    public string Type { get; set; } = "菜单";
+    public string? Code { get; set; }
+    public bool IsSystem { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
 }

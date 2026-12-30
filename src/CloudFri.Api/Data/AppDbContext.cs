@@ -33,6 +33,7 @@ public class AppDbContext : DbContext
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
     public DbSet<UserRole> UserRoles => Set<UserRole>();
+    public DbSet<Menu> Menus => Set<Menu>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -47,6 +48,7 @@ public class AppDbContext : DbContext
         b.Entity<Role>().HasIndex(x => x.Code).IsUnique();
         b.Entity<RolePermission>().HasIndex(x => new { x.RoleId, x.Permission }).IsUnique();
         b.Entity<UserRole>().HasIndex(x => new { x.UserId, x.RoleId }).IsUnique();
+        b.Entity<Menu>().HasIndex(x => x.Code).IsUnique();
 
         b.Entity<Project>().Property(x => x.SubmitAmount).HasPrecision(18, 2);
         b.Entity<Project>().Property(x => x.ApprovedAmount).HasPrecision(18, 2);

@@ -2,7 +2,7 @@ namespace CloudFri.Api;
 
 /// <summary>
 /// 权限码目录（集中定义）：后端 [HasPermission] 拦截、种子预置角色、前端权限勾选树共用同一份清单。
-/// 命名：模块:动作。第一步只做功能权限（菜单/按钮/接口），数据范围第二步再做。
+/// 命名：模块:动作。功能权限（菜单/按钮/接口）+ 角色数据范围（DataScope，部门隔离）共用此目录。
 /// </summary>
 public static class Permissions
 {
@@ -55,14 +55,16 @@ public static class Permissions
         new("dept:manage", "部门管理", "组织与系统"),
         new("user:manage", "账号管理", "组织与系统"),
         new("role:manage", "角色权限管理", "组织与系统"),
+        new("menu:manage", "菜单管理", "组织与系统"),
         new("settings:dict", "字典维护", "组织与系统"),
     };
 
     public static readonly string[] AllCodes = All.Select(x => x.Code).ToArray();
     public static bool IsValid(string code) => AllCodes.Contains(code);
 
-    /// <summary>预置角色定义：Code 为种子幂等键；Permissions 为首次创建时写入的权限码（之后管理员改动不被种子覆盖，超级管理员除外）。</summary>
-    public record PresetRole(string Code, string Name, int Sort, string Remark, string[] Permissions);
+    /// <summary>预置角色定义：Code 为种子幂等键；Permissions 为首次创建时写入的权限码（之后管理员改动不被种子覆盖，超级管理员除外）。
+    /// DataScope 为预置数据范围（1=全部，2=本部门及下级，3=本部门），存量角色为空时种子补齐，之后管理员改动不被覆盖。</summary>
+    public record PresetRole(string Code, string Name, int Sort, string Remark, string[] Permissions, int DataScope = 3);
 
     private static string[] Codes(params string[] prefixes) =>
         AllCodes.Where(c => prefixes.Any(p => c.StartsWith(p))).ToArray();
@@ -72,11 +74,11 @@ public static class Permissions
 
     public static readonly PresetRole[] Presets =
     {
-        new("super_admin", "超级管理员", 1, "全部权限，不可删除、不可改权限", AllCodes),
+        new("super_admin", "超级管理员", 1, "全部权限，不可删除、不可改权限", AllCodes, 1),
         new("sys_admin", "系统管理员", 2, "成员/部门/字典/角色/账号管理，无业务写操作",
-            ViewAll.Concat(new[] { "member:manage", "dept:manage", "user:manage", "role:manage", "settings:dict", "stats:view" }).Distinct().ToArray()),
+            ViewAll.Concat(new[] { "member:manage", "dept:manage", "user:manage", "role:manage", "menu:manage", "settings:dict", "stats:view" }).Distinct().ToArray(), 1),
         new("dept_leader", "部门负责人", 3, "业务全权限（含删除与确认收款）",
-            BusinessAll.Concat(new[] { "report:generate", "feecalc:use", "stats:view", "member:view" }).Distinct().ToArray()),
+            BusinessAll.Concat(new[] { "report:generate", "feecalc:use", "stats:view", "member:view" }).Distinct().ToArray(), 2),
         new("member", "普通成员", 4, "业务查看/新增/编辑，无删除、无确认收款",
             new[]
             {

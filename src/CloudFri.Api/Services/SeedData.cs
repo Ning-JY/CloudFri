@@ -113,6 +113,8 @@ public static class SeedData
         await db.SaveChangesAsync();
 
         await EnsureDepartmentsAndRolesAsync(db);
+        await EnsureMenusAsync(db);
+        await BackfillDepartmentIdsAsync(db);
     }
 
     /// <summary>
@@ -147,7 +149,8 @@ public static class SeedData
                 role = new Role
                 {
                     Name = preset.Name, Code = preset.Code, Sort = preset.Sort,
-                    Remark = preset.Remark, IsSystem = preset.Code == "super_admin"
+                    Remark = preset.Remark, IsSystem = preset.Code == "super_admin",
+                    DataScope = preset.DataScope
                 };
                 db.Roles.Add(role);
                 await db.SaveChangesAsync();
@@ -155,12 +158,33 @@ public static class SeedData
                     db.RolePermissions.Add(new RolePermission { RoleId = role.Id, Permission = code });
                 await db.SaveChangesAsync();
             }
-            else if (role.IsSystem)
+            else
             {
+                // 存量预置角色数据范围为空时按预置默认补齐（管理员改过的不覆盖）
+                if (role.DataScope == null)
+                {
+                    role.DataScope = preset.DataScope;
+                    await db.SaveChangesAsync();
+                }
+                if (role.IsSystem)
+                {
                 var have = await db.RolePermissions.Where(x => x.RoleId == role.Id)
                     .Select(x => x.Permission).ToListAsync();
                 foreach (var code in Permissions.AllCodes.Except(have))
                     db.RolePermissions.Add(new RolePermission { RoleId = role.Id, Permission = code });
+                await db.SaveChangesAsync();
+                }
+            }
+        }
+
+        // menu:manage 为第二步新增权限码：尚无任何角色拥有时补给系统管理员（管理员之后可自行调整，
+        // 只要还有角色拥有该码就不会被种子重复补回）
+        if (!await db.RolePermissions.AnyAsync(x => x.Permission == "menu:manage"))
+        {
+            var sysAdmin = await db.Roles.FirstOrDefaultAsync(x => x.Code == "sys_admin");
+            if (sysAdmin != null)
+            {
+                db.RolePermissions.Add(new RolePermission { RoleId = sysAdmin.Id, Permission = "menu:manage" });
                 await db.SaveChangesAsync();
             }
         }
@@ -172,5 +196,108 @@ public static class SeedData
         foreach (var u in usersNoRole)
             db.UserRoles.Add(new UserRole { UserId = u.Id, RoleId = u.Role == "Admin" ? super.Id : member.Id });
         if (usersNoRole.Count > 0) await db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// 菜单表种子（幂等，每次启动执行）：按 Code 补齐系统目录/菜单，缺哪个补哪个；
+    /// 已存在的只校正 Path/Permission/Type（系统定义），名称/图标/排序/显隐/所属目录保留管理员改动。
+    /// </summary>
+    private static async Task EnsureMenusAsync(AppDbContext db)
+    {
+        var existing = await db.Menus.Where(x => x.Code != null).ToDictionaryAsync(x => x.Code!);
+        // 先建目录再建菜单（菜单要挂目录 Id）
+        foreach (var seed in MenuService.Seeds.Where(x => x.Type == "目录"))
+        {
+            if (existing.ContainsKey(seed.Code)) continue;
+            var dir = new Menu
+            {
+                Code = seed.Code, Name = seed.Name, Icon = seed.Icon, Sort = seed.Sort,
+                Type = "目录", IsSystem = true, Visible = true
+            };
+            db.Menus.Add(dir);
+            await db.SaveChangesAsync();
+            existing[seed.Code] = dir;
+        }
+        var changed = false;
+        foreach (var seed in MenuService.Seeds.Where(x => x.Type == "菜单"))
+        {
+            int? parentId = seed.ParentCode != null && existing.TryGetValue(seed.ParentCode, out var par) ? par.Id : null;
+            if (!existing.TryGetValue(seed.Code, out var menu))
+            {
+                db.Menus.Add(new Menu
+                {
+                    Code = seed.Code, ParentId = parentId, Name = seed.Name, Path = seed.Path,
+                    Icon = seed.Icon, Sort = seed.Sort, Permission = seed.Permission,
+                    Type = "菜单", IsSystem = true, Visible = true
+                });
+                changed = true;
+            }
+            else if (menu.Path != seed.Path || menu.Permission != seed.Permission || menu.Type != "菜单")
+            {
+                menu.Path = seed.Path;
+                menu.Permission = seed.Permission;
+                menu.Type = "菜单";
+                changed = true;
+            }
+        }
+        if (changed) await db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// 存量业务数据归属部门回填（幂等，每次启动只补 DepartmentId 为空的）：
+    /// 项目/投标按负责人主部门；合同按关联项目归属（主合同关联优先），再按创建人账号对应成员主部门；
+    /// 资料库按上传人账号（用户名/显示名匹配）对应成员主部门。
+    /// 回填不了的保持为空 = 全员可见，避免数据突然消失。
+    /// </summary>
+    private static async Task BackfillDepartmentIdsAsync(AppDbContext db)
+    {
+        var scope = new DataScopeService(db);
+        var changed = false;
+
+        foreach (var p in await db.Projects.Where(x => x.DepartmentId == null && x.OwnerMemberId != null).ToListAsync())
+        {
+            p.DepartmentId = await scope.PrimaryDepartmentOfMemberAsync(p.OwnerMemberId);
+            if (p.DepartmentId != null) changed = true;
+        }
+        foreach (var b in await db.Bids.Where(x => x.DepartmentId == null && x.OwnerMemberId != null).ToListAsync())
+        {
+            b.DepartmentId = await scope.PrimaryDepartmentOfMemberAsync(b.OwnerMemberId);
+            if (b.DepartmentId != null) changed = true;
+        }
+        if (changed) { await db.SaveChangesAsync(); changed = false; }
+
+        // 合同：先按关联项目归属（主关联优先，其次任一有关联归属的项目）
+        var contracts = await db.Contracts.Where(x => x.DepartmentId == null).ToListAsync();
+        if (contracts.Count > 0)
+        {
+            var links = await (from pc in db.ProjectContracts
+                               join p in db.Projects on pc.ProjectId equals p.Id
+                               where p.DepartmentId != null
+                               select new { pc.ContractId, pc.IsPrimary, DeptId = p.DepartmentId!.Value }).ToListAsync();
+            var users = await db.Users.Select(u => new { u.UserName, u.DisplayName, u.MemberId }).ToListAsync();
+            foreach (var c in contracts)
+            {
+                var link = links.Where(l => l.ContractId == c.Id)
+                    .OrderByDescending(l => l.IsPrimary).FirstOrDefault();
+                if (link != null) { c.DepartmentId = link.DeptId; changed = true; continue; }
+                var creator = users.FirstOrDefault(u => u.DisplayName == c.CreatedBy || u.UserName == c.CreatedBy);
+                c.DepartmentId = await scope.PrimaryDepartmentOfMemberAsync(creator?.MemberId);
+                if (c.DepartmentId != null) changed = true;
+            }
+        }
+
+        // 资料库：上传人存的是登录用户名（扫描收件箱为「扫描仪」，匹配不到保持为空=全员可见）
+        var docs = await db.LibraryDocs.Where(x => x.DepartmentId == null && x.UploadedBy != null).ToListAsync();
+        if (docs.Count > 0)
+        {
+            var users = await db.Users.Select(u => new { u.UserName, u.DisplayName, u.MemberId }).ToListAsync();
+            foreach (var d in docs)
+            {
+                var uploader = users.FirstOrDefault(u => u.UserName == d.UploadedBy || u.DisplayName == d.UploadedBy);
+                d.DepartmentId = await scope.PrimaryDepartmentOfMemberAsync(uploader?.MemberId);
+                if (d.DepartmentId != null) changed = true;
+            }
+        }
+        if (changed) await db.SaveChangesAsync();
     }
 }

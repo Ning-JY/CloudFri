@@ -17,6 +17,16 @@ public class MembersController : ControllerBase
     public async Task<IActionResult> List(bool includeInactive = false)
         => Ok(await _svc.ListAsync(includeInactive));
 
+    /// <summary>人员详情（基本信息 + 部门 + 账号角色）；证件列表走 /members/{id}/certs。</summary>
+    [HasPermission("member:view")]
+    [HttpGet("{id:int}")]
+    public async Task<IActionResult> Detail(int id)
+    {
+        var detail = await _svc.DetailAsync(id);
+        if (detail == null) return NotFound();
+        return Ok(detail);
+    }
+
     [HasPermission("member:manage")]
     [HttpPost]
     public async Task<IActionResult> Create(MemberService.MemberReq req)

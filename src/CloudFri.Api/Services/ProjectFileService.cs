@@ -13,7 +13,16 @@ public class ProjectFileService
 {
     private readonly AppDbContext _db;
     private readonly FileStorage _storage;
-    public ProjectFileService(AppDbContext db, FileStorage storage) { _db = db; _storage = storage; }
+    private readonly DataScopeService _scope;
+    public ProjectFileService(AppDbContext db, FileStorage storage, DataScopeService scope) { _db = db; _storage = storage; _scope = scope; }
+
+    /// <summary>项目是否在当前用户数据范围内（文件操作跟随项目归属，越权按不存在处理）。</summary>
+    private async Task<bool> ProjectVisibleAsync(int projectId)
+    {
+        var deptId = await _db.Projects.Where(x => x.Id == projectId).Select(x => x.DepartmentId).FirstOrDefaultAsync();
+        var exists = await _db.Projects.AnyAsync(x => x.Id == projectId);
+        return exists && (await _scope.CurrentAsync()).CanSee(deptId);
+    }
 
     public record DocCatReq(string Category);
 
@@ -75,6 +84,7 @@ public class ProjectFileService
     /// <summary>把某个历史版本设为最终版：该版本重新成为当前版本（承接后续上传），其余版本转历史；不存在返回 null。</summary>
     public async Task<DeliverableSet?> SetFinalAsync(int projectId, int setId)
     {
+        if (!await ProjectVisibleAsync(projectId)) return null;
         var sets = await _db.DeliverableSets.Where(s => s.ProjectId == projectId).ToListAsync();
         var target = sets.FirstOrDefault(s => s.Id == setId);
         if (target == null) return null;
@@ -86,7 +96,7 @@ public class ProjectFileService
     /// <summary>新增成果版本：当前版本整体转入历史，开启新版本承接后续上传；当前版本无文件时不新建。项目不存在返回 null。</summary>
     public async Task<(int Version, bool Created)?> NewVersionAsync(int projectId, string userName)
     {
-        if (!await _db.Projects.AnyAsync(x => x.Id == projectId)) return null;
+        if (!await ProjectVisibleAsync(projectId)) return null;
         var cur = await EnsureCurrentSetAsync(projectId, userName);
         var hasFiles = await _db.ProjectFiles.AnyAsync(f => f.ProjectId == projectId && f.SetId == cur.Id);
         if (!hasFiles) return (cur.Version, false);
@@ -104,7 +114,7 @@ public class ProjectFileService
     public async Task<(ProjectFile? File, int? ParseId, string? FilledField, decimal? FilledAmount, string? Error, bool ProjectMissing)>
         UploadDeliverableAsync(int projectId, string category, string fileName, Stream content, long size, string userName)
     {
-        if (!await _db.Projects.AnyAsync(x => x.Id == projectId)) return (null, null, null, null, null, true);
+        if (!await ProjectVisibleAsync(projectId)) return (null, null, null, null, null, true);
         if (category is not ("Software" or "Document" or "Report"))
             return (null, null, null, null, "成果分类不正确", false);
 
@@ -174,6 +184,7 @@ public class ProjectFileService
     public async Task<(GcfxParse? Parse, string? FilledField, decimal? FilledAmount, string? Error, bool Missing)>
         ReparseAsync(int projectId, int fileId)
     {
+        if (!await ProjectVisibleAsync(projectId)) return (null, null, null, null, true);
         var f = await _db.ProjectFiles.FirstOrDefaultAsync(x => x.Id == fileId && x.ProjectId == projectId);
         if (f == null || !File.Exists(f.StoredPath)) return (null, null, null, null, true);
         if (!IsGcfx(f.FileName))
@@ -206,7 +217,7 @@ public class ProjectFileService
     public async Task<(ProjectDoc? Doc, int? ParseId, bool ProjectMissing)>
         UploadDocAsync(int projectId, string category, string fileName, Stream content, long size, string userName)
     {
-        if (!await _db.Projects.AnyAsync(x => x.Id == projectId)) return (null, null, true);
+        if (!await ProjectVisibleAsync(projectId)) return (null, null, true);
         var stored = await _storage.SaveAsync(content, fileName, "projects", projectId.ToString(), "docs");
         var doc = new ProjectDoc
         {
@@ -226,11 +237,15 @@ public class ProjectFileService
 
     /// <summary>取成果文件记录（供下载）：不存在返回 null。</summary>
     public async Task<ProjectFile?> GetDeliverableAsync(int projectId, int fileId)
-        => await _db.ProjectFiles.FirstOrDefaultAsync(x => x.Id == fileId && x.ProjectId == projectId);
+        => await ProjectVisibleAsync(projectId)
+            ? await _db.ProjectFiles.FirstOrDefaultAsync(x => x.Id == fileId && x.ProjectId == projectId)
+            : null;
 
     /// <summary>取项目资料记录（供下载）：不存在返回 null。</summary>
     public async Task<ProjectDoc?> GetDocAsync(int projectId, int docId)
-        => await _db.ProjectDocs.FirstOrDefaultAsync(x => x.Id == docId && x.ProjectId == projectId);
+        => await ProjectVisibleAsync(projectId)
+            ? await _db.ProjectDocs.FirstOrDefaultAsync(x => x.Id == docId && x.ProjectId == projectId)
+            : null;
 
     /// <summary>删除成果文件（连带解析记录与物理文件）：不存在返回 null。</summary>
     public async Task<ProjectFile?> DeleteDeliverableAsync(int projectId, int fileId)
