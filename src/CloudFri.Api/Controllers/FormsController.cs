@@ -44,7 +44,7 @@ public class FormsController : ControllerBase
         return Ok(new { id });
     }
 
-    /// <summary>把 Word 模板复制为在线设计版。</summary>
+    /// <summary>把 Word/Excel 模板复制为在线设计版。</summary>
     [HasPermission("form:template")]
     [HttpPost("templates/{id:int}/copy-as-design")]
     public async Task<IActionResult> CopyAsDesign(int id)

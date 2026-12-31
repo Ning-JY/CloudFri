@@ -26,7 +26,8 @@ function onClick(e) {
 </script>
 
 <template>
-  <div class="paper design-paper" :class="{ selectable }" v-html="html" @click="onClick"></div>
+  <div class="paper design-paper" :class="{ selectable, landscape: design.orientation === 'landscape' }"
+    v-html="html" @click="onClick"></div>
 </template>
 
 <style scoped>

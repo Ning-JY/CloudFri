@@ -352,6 +352,9 @@ public static class DocxTemplate
         "等线" or "DengXian" => "&quot;DengXian&quot;,&quot;等线&quot;,&quot;Microsoft YaHei&quot;,sans-serif",
         "华文仿宋" or "STFangsong" => "&quot;STFangsong&quot;,&quot;华文仿宋&quot;,&quot;FangSong&quot;,serif",
         "华文楷体" or "STKaiti" => "&quot;STKaiti&quot;,&quot;华文楷体&quot;,&quot;KaiTi&quot;,serif",
+        // 方正小标宋简体为商业字体不随系统分发：本机装了按原字体显示，没装回退宋体
+        "方正小标宋简体" or "方正小标宋" or "FZXiaoBiaoSong-B05S" =>
+            "&quot;方正小标宋简体&quot;,&quot;FZXiaoBiaoSong-B05S&quot;,SimSun,serif",
         _ => $"&quot;{Esc(font)}&quot;,sans-serif"
     };
 

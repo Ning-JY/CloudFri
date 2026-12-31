@@ -180,7 +180,9 @@ public static class XlsxTemplate
         "仿宋" or "FangSong" or "仿宋_GB2312" => "&quot;FangSong&quot;,&quot;仿宋&quot;,&quot;STFangsong&quot;,serif",
         "楷体" or "KaiTi" or "楷体_GB2312" => "&quot;KaiTi&quot;,&quot;楷体&quot;,&quot;STKaiti&quot;,serif",
         "微软雅黑" or "Microsoft YaHei" => "&quot;Microsoft YaHei&quot;,&quot;微软雅黑&quot;,sans-serif",
-        "方正小标宋简体" => "&quot;方正小标宋简体&quot;,&quot;SimSun&quot;,&quot;宋体&quot;,serif",
+        // 方正小标宋简体为商业字体不随系统分发：本机装了按原字体显示，没装回退宋体
+        "方正小标宋简体" or "方正小标宋" or "FZXiaoBiaoSong-B05S" =>
+            "&quot;方正小标宋简体&quot;,&quot;FZXiaoBiaoSong-B05S&quot;,SimSun,serif",
         _ => $"&quot;{name}&quot;,&quot;SimSun&quot;,&quot;宋体&quot;,serif"
     };
 
@@ -466,6 +468,239 @@ public static class XlsxTemplate
         }
         sb.Append("</table></div>");
         return (sb.ToString(), landscape);
+    }
+
+    // ---------- Excel 转在线设计结构 ----------
+    /// <summary>
+    /// 把 xlsx 模板页转成在线设计区块结构（整表一个 table 区块，标题行也在表内）：
+    /// 合并/列宽比例/行高、单元格文字与占位符字段、字体字号加粗斜体对齐底色边框尽量带入；
+    /// SUM 公式格转 sumFields（设计预览随填写实时求和）；横向表 orientation=landscape。
+    /// 字段配置（含计算字段）由调用方沿用原模板，本方法只产版式结构。
+    /// </summary>
+    public static string ToDesignJson(byte[] xlsx)
+    {
+        var book = Load(xlsx);
+        var (sheet, _) = PickSheet(book);
+        var root = book.Parts[sheet.Part].Root!;
+        var sheetData = root.Element(M + "sheetData");
+        var cells = new Dictionary<(int, int), XElement>();
+        var minCol = int.MaxValue; var maxCol = 0; var minRow = int.MaxValue; var maxRow = 0;
+        foreach (var c in root.Descendants(M + "c"))
+        {
+            var r = c.Attribute("r")?.Value;
+            if (r == null) continue;
+            var (col, row) = ParseRef(r);
+            if (col == 0 || row == 0) continue;
+            cells[(col, row)] = c;
+            minCol = Math.Min(minCol, col); maxCol = Math.Max(maxCol, col);
+            minRow = Math.Min(minRow, row); maxRow = Math.Max(maxRow, row);
+        }
+        var merges = new Dictionary<(int, int), (int ColSpan, int RowSpan)>();
+        var covered = new HashSet<(int, int)>();
+        foreach (var mc in root.Descendants(M + "mergeCell"))
+        {
+            var parts = (mc.Attribute("ref")?.Value ?? "").Split(':');
+            if (parts.Length != 2) continue;
+            var (c1, r1) = ParseRef(parts[0]);
+            var (c2, r2) = ParseRef(parts[1]);
+            merges[(c1, r1)] = (c2 - c1 + 1, r2 - r1 + 1);
+            for (var cc = c1; cc <= c2; cc++)
+                for (var rr = r1; rr <= r2; rr++)
+                    if (cc != c1 || rr != r1) covered.Add((cc, rr));
+            minCol = Math.Min(minCol, c1); maxCol = Math.Max(maxCol, c2);
+            minRow = Math.Min(minRow, r1); maxRow = Math.Max(maxRow, r2);
+        }
+        if (maxCol == 0) { minCol = 1; maxCol = 1; minRow = 1; maxRow = 1; }
+        if (book.PrintArea != null)
+        {
+            var m = Regex.Match(book.PrintArea, @"\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)");
+            if (m.Success)
+            {
+                var (pc1, pr1) = ParseRef(m.Groups[1].Value + m.Groups[2].Value);
+                var (pc2, pr2) = ParseRef(m.Groups[3].Value + m.Groups[4].Value);
+                minCol = pc1; maxCol = pc2; minRow = pr1; maxRow = pr2;
+            }
+        }
+        var defaultW = 8.43;
+        var fmtPr = root.Element(M + "sheetFormatPr");
+        if (double.TryParse(fmtPr?.Attribute("defaultColWidth")?.Value, NumberStyles.Any,
+                CultureInfo.InvariantCulture, out var dw) && dw > 0) defaultW = dw;
+        var colW = new Dictionary<int, double>();
+        foreach (var col in root.Descendants(M + "col"))
+        {
+            var min = int.TryParse(col.Attribute("min")?.Value, out var a) ? a : 0;
+            var max = int.TryParse(col.Attribute("max")?.Value, out var b) ? b : min;
+            var w = double.TryParse(col.Attribute("width")?.Value, NumberStyles.Any,
+                CultureInfo.InvariantCulture, out var wv) ? wv : defaultW;
+            var hidden = col.Attribute("hidden")?.Value is "1" or "true";
+            for (var i = min; i <= max; i++) colW[i] = hidden ? 0 : w;
+        }
+        double WidthOf(int c) => colW.TryGetValue(c, out var w) ? w : defaultW;
+        var totalW = Enumerable.Range(minCol, maxCol - minCol + 1).Sum(WidthOf);
+        if (totalW <= 0) totalW = 1;
+        var colWidths = Enumerable.Range(minCol, maxCol - minCol + 1)
+            .Select(c => Math.Round(Math.Max(WidthOf(c), 0.5) / totalW * 100, 2)).ToList();
+        var rowH = new Dictionary<int, double>();
+        var defaultRowH = 15.0;
+        if (double.TryParse(fmtPr?.Attribute("defaultRowHeight")?.Value, NumberStyles.Any,
+                CultureInfo.InvariantCulture, out var drh) && drh > 0) defaultRowH = drh;
+        foreach (var row in sheetData?.Elements(M + "row") ?? Enumerable.Empty<XElement>())
+        {
+            var rn = int.TryParse(row.Attribute("r")?.Value, out var rv) ? rv : 0;
+            if (rn > 0 && double.TryParse(row.Attribute("ht")?.Value, NumberStyles.Any,
+                    CultureInfo.InvariantCulture, out var ht))
+                rowH[rn] = ht;
+        }
+        var landscape = root.Element(M + "pageSetup")?.Attribute("orientation")?.Value == "landscape";
+
+        List<string>? SumFields(string formula)
+        {
+            var m = Regex.Match(formula, @"^SUM\(\s*\$?([A-Z]+)\$?(\d+)\s*:\s*\$?([A-Z]+)\$?(\d+)\s*\)$",
+                RegexOptions.IgnoreCase);
+            if (!m.Success) return null;
+            var (c1, r1) = ParseRef(m.Groups[1].Value + m.Groups[2].Value);
+            var (c2, r2) = ParseRef(m.Groups[3].Value + m.Groups[4].Value);
+            var names = new List<string>();
+            for (var cc = Math.Min(c1, c2); cc <= Math.Max(c1, c2); cc++)
+                for (var rr = Math.Min(r1, r2); rr <= Math.Max(r1, r2); rr++)
+                    if (cells.TryGetValue((cc, rr), out var cell))
+                        foreach (Match pm in Placeholder.Matches(CellText(book, cell)))
+                            names.Add(pm.Groups[1].Value.Trim());
+            return names.Count > 0 ? names : null;
+        }
+
+        var rowsOut = new List<object>();
+        for (var r = minRow; r <= maxRow; r++)
+        {
+            var cellsOut = new List<object>();
+            for (var c = minCol; c <= maxCol; c++)
+            {
+                if (covered.Contains((c, r)))
+                {
+                    cellsOut.Add(new Dictionary<string, object?>
+                    { ["kind"] = "blank", ["text"] = "", ["colspan"] = 1, ["rowspan"] = 1, ["hidden"] = true });
+                    continue;
+                }
+                var (cs, rs) = merges.TryGetValue((c, r), out var mg) ? mg : (1, 1);
+                cells.TryGetValue((c, r), out var cell);
+                var d = new Dictionary<string, object?>
+                {
+                    ["kind"] = "blank", ["text"] = "", ["colspan"] = cs, ["rowspan"] = rs,
+                    ["hidden"] = false, ["align"] = "left", ["valign"] = "top",
+                    ["bold"] = false, ["italic"] = false, ["font"] = "", ["fontSize"] = 0, ["bg"] = "",
+                    // 无样式的空格四边无边框，避免设计渲染给原表没有的格子加网格线
+                    ["borders"] = new Dictionary<string, object?>
+                    { ["top"] = "none", ["right"] = "none", ["bottom"] = "none", ["left"] = "none" }
+                };
+                if (cell != null)
+                {
+                    ApplyCellStyle(book, cell, d);
+                    var formula = cell.Element(M + "f")?.Value;
+                    var text = CellText(book, cell);
+                    var sumFields = formula != null ? SumFields(formula) : null;
+                    var fields = Placeholder.Matches(text).Select(m => m.Groups[1].Value.Trim()).ToList();
+                    if (sumFields != null)
+                    {
+                        d["kind"] = "label";
+                        d["sumFields"] = sumFields;
+                    }
+                    else if (fields.Count > 0)
+                    {
+                        d["kind"] = "field";
+                        d["field"] = fields[0];
+                        d["text"] = fields.Count == 1 && Placeholder.Replace(text, "").Trim().Length == 0 ? "" : text;
+                    }
+                    else if (formula != null)
+                    {
+                        d["kind"] = "label";
+                        d["text"] = double.TryParse(text, NumberStyles.Any, CultureInfo.InvariantCulture, out var fv)
+                            ? FormatNumber(book, cell, fv) : text;
+                    }
+                    else if (cell.Attribute("t")?.Value is null or "n"
+                             && double.TryParse(text, NumberStyles.Any, CultureInfo.InvariantCulture, out var nv)
+                             && text.Trim().Length > 0)
+                    {
+                        d["kind"] = "label";
+                        d["text"] = FormatNumber(book, cell, nv);
+                    }
+                    else if (text.Length > 0)
+                    {
+                        d["kind"] = "label";
+                        d["text"] = text;
+                    }
+                }
+                cellsOut.Add(d);
+            }
+            var hPt = rowH.TryGetValue(r, out var hv) ? hv : defaultRowH;
+            rowsOut.Add(new Dictionary<string, object?>
+            { ["height"] = Math.Round(hPt * 4.0 / 3.0), ["cells"] = cellsOut }); // pt -> px
+        }
+        var design = new Dictionary<string, object?>
+        {
+            ["version"] = 2, ["fontSize"] = 14,
+            ["orientation"] = landscape ? "landscape" : "portrait",
+            ["blocks"] = new List<object>
+            {
+                new Dictionary<string, object?>
+                {
+                    ["type"] = "table", ["colWidths"] = colWidths,
+                    ["cellPadding"] = 2, ["cellPaddingX"] = 4, ["rows"] = rowsOut
+                }
+            }
+        };
+        return System.Text.Json.JsonSerializer.Serialize(design);
+    }
+
+    /// <summary>把单元格样式（字体/底色/边框/对齐）写进设计单元格字典；字号 pt 转 px。</summary>
+    private static void ApplyCellStyle(Book book, XElement c, Dictionary<string, object?> d)
+    {
+        var sIdx = int.TryParse(c.Attribute("s")?.Value, out var si) ? si : -1;
+        var xf = sIdx >= 0 && sIdx < book.Styles.CellXfs.Count ? book.Styles.CellXfs[sIdx] : null;
+        if (xf == null) return;
+        var fontId = int.TryParse(xf.Attribute("fontId")?.Value, out var fi) ? fi : 0;
+        if (fontId >= 0 && fontId < book.Styles.Fonts.Count)
+        {
+            var f = book.Styles.Fonts[fontId];
+            // 字体名归一到设计器下拉的中文名（方正小标宋简体原样保留）
+            d["font"] = (f.Element(M + "name")?.Attribute("val")?.Value ?? "") switch
+            {
+                "SimSun" or "NSimSun" or "新宋体" => "宋体",
+                "SimHei" => "黑体",
+                "FangSong" or "仿宋_GB2312" => "仿宋",
+                "KaiTi" or "楷体_GB2312" => "楷体",
+                "Microsoft YaHei" => "微软雅黑",
+                var other => other
+            };
+            var sz = f.Element(M + "sz")?.Attribute("val")?.Value;
+            if (double.TryParse(sz, NumberStyles.Any, CultureInfo.InvariantCulture, out var szv) && szv > 0)
+                d["fontSize"] = Math.Round(szv * 4.0 / 3.0, 1);
+            d["bold"] = f.Element(M + "b") != null && f.Element(M + "b")!.Attribute("val")?.Value != "0";
+            d["italic"] = f.Element(M + "i") != null;
+        }
+        var fillId = int.TryParse(xf.Attribute("fillId")?.Value, out var fl) ? fl : 0;
+        if (fillId > 1 && fillId < book.Styles.Fills.Count)
+        {
+            var pf = book.Styles.Fills[fillId].Element(M + "patternFill");
+            var bg = ColorOf(pf?.Element(M + "fgColor")) ?? ColorOf(pf?.Element(M + "bgColor"));
+            if (bg != null && bg != "#ffffff") d["bg"] = bg;
+        }
+        var borderId = int.TryParse(xf.Attribute("borderId")?.Value, out var bi) ? bi : 0;
+        if (borderId >= 0 && borderId < book.Styles.Borders.Count)
+        {
+            var b = book.Styles.Borders[borderId];
+            d["borders"] = new Dictionary<string, object?>
+            {
+                ["top"] = BorderCss(b.Element(M + "top")),
+                ["right"] = BorderCss(b.Element(M + "right")),
+                ["bottom"] = BorderCss(b.Element(M + "bottom")),
+                ["left"] = BorderCss(b.Element(M + "left"))
+            };
+        }
+        var al = xf.Element(M + "alignment");
+        d["align"] = al?.Attribute("horizontal")?.Value switch
+        { "center" => "center", "right" => "right", _ => "left" };
+        d["valign"] = al?.Attribute("vertical")?.Value switch
+        { "center" => "center", "bottom" => "bottom", _ => "top" };
     }
 
     // ---------- 填充导出 ----------

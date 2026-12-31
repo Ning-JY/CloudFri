@@ -255,18 +255,22 @@ public class FormService
         return (tpl.Id, null);
     }
 
-    /// <summary>把 Word 模板复制为在线设计版（解析表格结构转设计，字段配置沿用），原模板不动。</summary>
+    /// <summary>把 Word/Excel 模板复制为在线设计版（解析表格结构转设计，字段配置含计算字段沿用），原模板不动。</summary>
     public async Task<(int? Id, string? Error)> CopyAsDesignAsync(int id, int userId)
     {
         var src = await _db.FormTemplates.FindAsync(id);
         if (src == null) return (null, "模板不存在");
-        if (src.Kind != "docx" || src.CurrentVersionId is not int vid)
-            return (null, "只有 Word 模板可以复制为在线设计版");
+        if (src.Kind is not ("docx" or "xlsx") || src.CurrentVersionId is not int vid)
+            return (null, "只有 Word/Excel 模板可以复制为在线设计版");
         var sv = await _db.FormTemplateVersions.FindAsync(vid);
         if (sv == null || !File.Exists(sv.StoredPath)) return (null, "模板文件已丢失");
         string designJson;
-        try { designJson = FormDesign.FromDocx(await File.ReadAllBytesAsync(sv.StoredPath)); }
-        catch { return (null, "无法解析该 Word 模板的表格结构"); }
+        try
+        {
+            var bytes = await File.ReadAllBytesAsync(sv.StoredPath);
+            designJson = src.Kind == "xlsx" ? XlsxTemplate.ToDesignJson(bytes) : FormDesign.FromDocx(bytes);
+        }
+        catch { return (null, $"无法解析该 {(src.Kind == "xlsx" ? "Excel" : "Word")} 模板的表格结构"); }
         var fieldNames = FormDesign.ExtractFields(designJson) ?? new List<string>();
         var fields = NormalizeFields(null, fieldNames, ParseFields(sv.FieldsJson));
         var tpl = new FormTemplate

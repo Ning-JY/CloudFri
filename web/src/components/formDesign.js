@@ -9,7 +9,9 @@ export const FONT_OPTS = [
   { label: '宋体', value: '宋体' },
   { label: '仿宋', value: '仿宋' },
   { label: '楷体', value: '楷体' },
-  { label: '微软雅黑', value: '微软雅黑' }
+  { label: '微软雅黑', value: '微软雅黑' },
+  // 商业字体不随系统分发：本机装了按原字体显示，没装回退宋体
+  { label: '方正小标宋简体', value: '方正小标宋简体' }
 ]
 // 字体名 → CSS font-family（带英文回退，打印/无该字体时近似）
 export function fontCss(font) {
@@ -19,7 +21,10 @@ export function fontCss(font) {
     '宋体': "'SimSun','宋体',serif",
     '仿宋': "'FangSong','仿宋','STFangsong',serif",
     '楷体': "'KaiTi','楷体','STKaiti',serif",
-    '微软雅黑': "'Microsoft YaHei','微软雅黑',sans-serif"
+    '微软雅黑': "'Microsoft YaHei','微软雅黑',sans-serif",
+    '方正小标宋简体': "'方正小标宋简体','FZXiaoBiaoSong-B05S',SimSun,serif",
+    '方正小标宋': "'方正小标宋简体','FZXiaoBiaoSong-B05S',SimSun,serif",
+    'FZXiaoBiaoSong-B05S': "'方正小标宋简体','FZXiaoBiaoSong-B05S',SimSun,serif"
   }
   return map[font] || `'${font}',sans-serif`
 }
@@ -86,7 +91,8 @@ function normalizeBlock(b) {
 
 // 归一化：新版 blocks 直接用；旧版 title/subtitle/rows/remark 转成 heading+table+text 区块
 export function normalizeDesign(d) {
-  const out = { version: 2, fontSize: d.fontSize || 14, blocks: [] }
+  const out = { version: 2, fontSize: d.fontSize || 14,
+    orientation: d.orientation === 'landscape' ? 'landscape' : 'portrait', blocks: [] }
   if (Array.isArray(d.blocks) && d.blocks.length) {
     out.blocks = d.blocks.map(normalizeBlock)
     return out
@@ -143,10 +149,15 @@ function tableHtml(b, design, data, opts, bi) {
       if (c.hidden) return
       const sel = opts.selected && opts.selected.block === bi && opts.selected.r === r && opts.selected.c === ci
       const styles = [
-        'border:1px solid #666', `padding:${b.cellPadding}px 12px`,
+        `padding:${b.cellPadding}px ${b.cellPaddingX ?? 12}px`,
         `vertical-align:${c.valign === 'center' ? 'middle' : c.valign === 'bottom' ? 'bottom' : 'top'}`,
         'word-break:break-all', `text-align:${c.align || 'left'}`
       ]
+      // Excel 转设计带入的逐边边框优先，否则统一细边框
+      if (c.borders) {
+        for (const side of ['top', 'right', 'bottom', 'left'])
+          styles.push(`border-${side}:${c.borders[side] || 'none'}`)
+      } else styles.push('border:1px solid #666')
       if (row.height) styles.push(`height:${row.height}px`)
       if (c.bg) styles.push(`background:${c.bg}`)
       if (c.bold) styles.push('font-weight:700')
@@ -163,6 +174,13 @@ function tableHtml(b, design, data, opts, bi) {
             ? `<span class="ffv">${esc(v).replace(/\n/g, '<br>')}</span>`
             : (opts.forPrint ? '&nbsp;' : `<span class="ffe">${esc(c.field || '字段')}</span>`)
         }
+      } else if (Array.isArray(c.sumFields) && c.sumFields.length) {
+        // Excel SUM 小计格：随填写实时求和
+        const sum = c.sumFields.reduce((a, n) => {
+          const v = parseFloat(String(data?.[n] ?? '').replace(/[,￥¥\s]/g, ''))
+          return a + (isNaN(v) ? 0 : v)
+        }, 0)
+        content = `<span class="ffv">${sum.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>`
       } else if (c.kind === 'sign') {
         content = fillText(c.text || '', data, !opts.forPrint) +
           `<div style="margin-top:34px;text-align:right;color:#999;font-size:12px">签字：　　　　　　日期：　　　　　</div>`
@@ -206,5 +224,6 @@ export function designHtml(design, data = {}, opts = {}) {
       html += `<div data-block="${bi}" style="position:relative;${sel ? 'outline:2px dashed #4a6cf7;outline-offset:3px;' : ''}">${inner}</div>`
     } else html += inner
   })
-  return html
+  // 横向纸张标记：打印按 landscape 出纸，预览纸面加宽
+  return `<div class="design-page" data-orient="${design.orientation === 'landscape' ? 'landscape' : 'portrait'}">${html}</div>`
 }

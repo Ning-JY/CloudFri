@@ -104,7 +104,8 @@ public static class FormDesign
     {
         var d = Parse(designJson) ?? throw new InvalidDataException("设计结构不合法");
         var fontSize = Num(d, "fontSize", 14);
-        const int tableTwips = 9638; // A4 宽 11906 - 左右页边距各 1134
+        var landscape = Str(d, "orientation") == "landscape";
+        var tableTwips = (landscape ? 16838 : 11906) - 2268; // A4 宽 - 左右页边距各 1134
 
         XElement Run(string text, double sizePt, bool bold, string? font = null, bool italic = false, string? color = null)
         {
@@ -142,7 +143,7 @@ public static class FormDesign
         string AlignOf(JsonElement e) => Str(e, "align", "left") switch
         { "center" => "center", "right" => "right", _ => "left" };
 
-        XElement TableEl(List<double> widths, double padding, bool bordered = true)
+        XElement TableEl(List<double> widths, double padding, bool bordered = true, double paddingX = 12)
         {
             var totalW = widths.Sum();
             var gridTwips = widths.Select(w => (int)Math.Round(w / totalW * tableTwips)).ToList();
@@ -157,8 +158,8 @@ public static class FormDesign
                 new XElement(W + "tblCellMar",
                     new XElement(W + "top", new XAttribute(W + "w", ((int)(padding * 15)).ToString()), new XAttribute(W + "type", "dxa")),
                     new XElement(W + "bottom", new XAttribute(W + "w", ((int)(padding * 15)).ToString()), new XAttribute(W + "type", "dxa")),
-                    new XElement(W + "left", new XAttribute(W + "w", "170"), new XAttribute(W + "type", "dxa")),
-                    new XElement(W + "right", new XAttribute(W + "w", "170"), new XAttribute(W + "type", "dxa"))));
+                    new XElement(W + "left", new XAttribute(W + "w", ((int)(paddingX * 15)).ToString()), new XAttribute(W + "type", "dxa")),
+                    new XElement(W + "right", new XAttribute(W + "w", ((int)(paddingX * 15)).ToString()), new XAttribute(W + "type", "dxa"))));
             return new XElement(W + "tbl", tblPr,
                 new XElement(W + "tblGrid", gridTwips.Select(w =>
                     new XElement(W + "gridCol", new XAttribute(W + "w", w.ToString())))));
@@ -174,7 +175,7 @@ public static class FormDesign
             if (widths.Count == 0) widths = new List<double> { 25, 75 };
             var totalW = widths.Sum();
             var gridTwips = widths.Select(w => (int)Math.Round(w / totalW * tableTwips)).ToList();
-            var tbl = TableEl(widths, padding);
+            var tbl = TableEl(widths, padding, true, Num(b, "cellPaddingX", 12));
             if (!b.TryGetProperty("rows", out var rows) || rows.ValueKind != JsonValueKind.Array) return tbl;
             var vCover = new Dictionary<int, int>();
             var rowIdx = -1;
@@ -208,6 +209,31 @@ public static class FormDesign
                         tcPr.Add(new XElement(W + "vMerge", new XAttribute(W + "val", "restart")));
                         for (var cc = col; cc < col + colspan; cc++) vCover[cc] = rowIdx + rowspan - 1;
                     }
+                    // Excel 转设计带入的逐边边框（CSS 串如 "0.5pt solid #000"/"none"）-> tcBorders
+                    if (cell.TryGetProperty("borders", out var bd) && bd.ValueKind == JsonValueKind.Object)
+                    {
+                        XElement BorderSide(string side)
+                        {
+                            var css = Str(bd, side, "none");
+                            if (css == "none" || css.Length == 0)
+                                return new XElement(W + side, new XAttribute(W + "val", "none"),
+                                    new XAttribute(W + "sz", "0"), new XAttribute(W + "space", "0"),
+                                    new XAttribute(W + "color", "auto"));
+                            var m = Regex.Match(css, @"([\d.]+)pt\s+(\w+)\s+#([0-9a-fA-F]{6})");
+                            var pt = m.Success && double.TryParse(m.Groups[1].Value,
+                                System.Globalization.NumberStyles.Any,
+                                System.Globalization.CultureInfo.InvariantCulture, out var pv) ? pv : 0.5;
+                            var kind = m.Success ? m.Groups[2].Value : "solid";
+                            return new XElement(W + side,
+                                new XAttribute(W + "val", kind switch
+                                { "dashed" => "dashed", "dotted" => "dotted", "double" => "double", _ => "single" }),
+                                new XAttribute(W + "sz", Math.Max(2, (int)Math.Round(pt * 8)).ToString()),
+                                new XAttribute(W + "space", "0"),
+                                new XAttribute(W + "color", m.Success ? m.Groups[3].Value.ToUpperInvariant() : "666666"));
+                        }
+                        tcPr.Add(new XElement(W + "tcBorders",
+                            BorderSide("top"), BorderSide("left"), BorderSide("bottom"), BorderSide("right")));
+                    }
                     var bg = Str(cell, "bg").TrimStart('#');
                     if (bg.Length == 6)
                         tcPr.Add(new XElement(W + "shd", new XAttribute(W + "val", "clear"),
@@ -227,6 +253,17 @@ public static class FormDesign
                             var tpl = Str(cell, "text");
                             text = tpl.Length > 0 ? FillText(tpl)
                                 : values.TryGetValue(Str(cell, "field").Trim(), out var v) ? v : "";
+                        }
+                        else if (cell.TryGetProperty("sumFields", out var sf) && sf.ValueKind == JsonValueKind.Array)
+                        {
+                            // Excel SUM 小计格：按填写值实时求和
+                            var sum = sf.EnumerateArray()
+                                .Select(x => x.GetString() ?? "")
+                                .Sum(n => values.TryGetValue(n, out var sv)
+                                    && double.TryParse(sv.Replace(",", ""),
+                                        System.Globalization.NumberStyles.Any,
+                                        System.Globalization.CultureInfo.InvariantCulture, out var nv) ? nv : 0);
+                            text = sum.ToString("#,##0.00", System.Globalization.CultureInfo.InvariantCulture);
                         }
                         else text = FillText(Str(cell, "text"));
                         tc.Add(Para(text, size, bold, AlignOf(cell), 0, font, Bool(cell, "italic")));
@@ -297,8 +334,11 @@ public static class FormDesign
                 case "sign": body.Add(BuildSign(b)); break;
             }
         }
-        body.Add(new XElement(W + "sectPr",
-            new XElement(W + "pgSz", new XAttribute(W + "w", "11906"), new XAttribute(W + "h", "16838")),
+        var pgSz = new XElement(W + "pgSz",
+            new XAttribute(W + "w", landscape ? "16838" : "11906"),
+            new XAttribute(W + "h", landscape ? "11906" : "16838"));
+        if (landscape) pgSz.Add(new XAttribute(W + "orient", "landscape"));
+        body.Add(new XElement(W + "sectPr", pgSz,
             new XElement(W + "pgMar", new XAttribute(W + "top", "1134"), new XAttribute(W + "right", "1134"),
                 new XAttribute(W + "bottom", "1134"), new XAttribute(W + "left", "1134"))));
 

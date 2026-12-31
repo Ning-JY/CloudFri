@@ -181,7 +181,8 @@ const fillPreview = (html, data) => (html || '')
     return `<span class="ffv">${sum.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>`
   })
 const previewHtml = computed(() => fillPreview(curTpl.value?.previewHtml, formData.value))
-const isLandscape = computed(() => (curTpl.value?.previewHtml || '').includes('data-orient="landscape"'))
+const isLandscape = computed(() => (curTpl.value?.previewHtml || '').includes('data-orient="landscape"')
+  || (curTpl.value?.kind === 'design' && curDesign.value?.orientation === 'landscape'))
 
 function formalHTML(t, data) {
   const sc = schemaOf(t)
@@ -223,7 +224,9 @@ function printHtml(title, html) {
   const css = html.includes('class="dpage"')
     ? PRINT_CSS.replace('@page{size:A4;margin:18mm 16mm}',
         `@page{size:A4 ${landscape ? 'landscape' : 'portrait'};margin:0}body{margin:0}`)
-    : PRINT_CSS
+    : landscape // 在线设计横向表
+      ? PRINT_CSS.replace('@page{size:A4;margin:18mm 16mm}', '@page{size:A4 landscape;margin:12mm}')
+      : PRINT_CSS
   w.document.write(`<html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${css}</style></head><body>${html}</body></html>`)
   w.document.close(); w.focus(); w.print()
 }
@@ -525,7 +528,7 @@ const AUTO_OPTS = [
         { title: '操作', key: 'act', width: 460, render: (t) => h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' }, [
             h(NButton, { size: 'small', onClick: () => startEditTpl(t) }, () => '配置'),
             t.kind === 'design' ? h(NButton, { size: 'small', type: 'success', onClick: () => openDesigner(t) }, () => '设计') : null,
-            t.kind === 'docx' ? h(NButton, { size: 'small', onClick: () => copyAsDesign(t) }, () => '复制为在线设计') : null,
+            ['docx','xlsx'].includes(t.kind) ? h(NButton, { size: 'small', onClick: () => copyAsDesign(t) }, () => '复制为在线设计') : null,
             ['docx','xlsx'].includes(t.kind) ? h('label', { class: 'file-pick small' }, ['重新上传改版', h('input', { type: 'file', accept: t.kind === 'xlsx' ? '.xlsx' : '.docx', hidden: true, onChange: (e) => pickFile(e, t) })]) : null,
             h(NButton, { size: 'small', onClick: () => copyTpl(t) }, () => '复制'),
             h(NButton, { size: 'small', onClick: () => toggleTpl(t) }, () => t.isActive ? '停用' : '启用')
@@ -582,6 +585,7 @@ const AUTO_OPTS = [
 /* 查看模式：无左侧表单，预览占满弹窗宽度、A4 居中，按钮在弹窗底部 footer 一行 */
 .view-wrap .fill-preview { max-height: 72vh; }
 .view-wrap .fill-preview .paper { max-width: 860px; margin: 0 auto; }
+.view-wrap .fill-preview .paper.landscape { max-width: 1080px; }
 @media (max-width: 860px) { .fill-split { grid-template-columns: 1fr; } }
 .file-pick { display: inline-flex; align-items: center; padding: 6px 14px; border: 1px dashed var(--line); border-radius: 8px; cursor: pointer; font-size: 13px; background: var(--surface, #fff); }
 .file-pick:hover { border-color: var(--pri); color: var(--pri); }

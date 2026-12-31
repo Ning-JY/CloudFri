@@ -23,7 +23,14 @@ const saving = ref(false)
 
 const TYPE_OPTS = [
   { label: '文本', value: 'text' }, { label: '多行文本', value: 'textarea' },
-  { label: '日期', value: 'date' }, { label: '数字', value: 'number' }, { label: '下拉选项', value: 'select' }
+  { label: '日期', value: 'date' }, { label: '数字', value: 'number' }, { label: '下拉选项', value: 'select' },
+  { label: '计算（自动）', value: 'calc' }
+]
+const CALC_OPTS = [
+  { label: '求和', value: 'sum' }, { label: '金额大写', value: 'upper' }
+]
+const ORIENT_OPTS = [
+  { label: '纵向 A4', value: 'portrait' }, { label: '横向 A4', value: 'landscape' }
 ]
 const AUTO_OPTS = [
   { label: '不自动带入', value: null }, { label: '当前用户姓名', value: 'user' },
@@ -67,7 +74,8 @@ watch(() => props.show, (v) => {
   fieldCfg.value = {}
   try {
     for (const f of JSON.parse(t?.fieldsJson || '[]'))
-      fieldCfg.value[f.name] = { ...f, optionsText: (f.options || []).join('、') }
+      fieldCfg.value[f.name] = { ...f, optionsText: (f.options || []).join('、'),
+        calcKind: f.calc?.kind || 'sum', calcFields: f.calc?.fields || [], calcField: f.calc?.field || null }
   } catch { /* ignore */ }
   selBlock.value = 0
   const ti = design.value.blocks.findIndex(b => b.type === 'table')
@@ -84,7 +92,8 @@ const cell = computed(() => {
 const fields = computed(() => designFields(design.value))
 function cfgOf(n) {
   if (!fieldCfg.value[n])
-    fieldCfg.value[n] = { name: n, type: 'text', required: false, optionsText: '', default: '', auto: null }
+    fieldCfg.value[n] = { name: n, type: 'text', required: false, optionsText: '', default: '', auto: null,
+      calcKind: 'sum', calcFields: [], calcField: null }
   return fieldCfg.value[n]
 }
 
@@ -180,9 +189,13 @@ async function save() {
   const fieldsPayload = fields.value.map(n => {
     const f = cfgOf(n)
     return {
-      name: n, type: f.type, required: !!f.required,
+      name: n, type: f.type, required: f.type === 'calc' ? false : !!f.required,
       options: f.type === 'select' ? f.optionsText.split(/[、,，]/).map(s => s.trim()).filter(Boolean) : null,
-      default: f.default || null, auto: f.auto || null
+      default: f.type === 'calc' ? null : (f.default || null),
+      auto: f.type === 'calc' ? null : (f.auto || null),
+      calc: f.type === 'calc'
+        ? (f.calcKind === 'upper' ? { kind: 'upper', field: f.calcField } : { kind: 'sum', fields: f.calcFields })
+        : null
     }
   })
   saving.value = true
@@ -206,6 +219,7 @@ async function save() {
       <n-input v-model:value="name" placeholder="模板名称" style="width:190px" />
       <n-input v-model:value="code" placeholder="编号前缀（如 YY）" style="width:140px" />
       <n-input v-model:value="desc" placeholder="说明" style="width:210px" />
+      <n-select v-model:value="design.orientation" :options="ORIENT_OPTS" style="width:110px" />
       <div style="flex:1"></div>
       <span class="small faint" style="align-self:center">在选中区块下方插入：</span>
       <n-button size="small" @click="addBlock('heading')">+ 标题</n-button>
@@ -347,10 +361,21 @@ async function save() {
         <div v-for="n in fields" :key="n" class="field-cfg">
           <b>{{ n }}</b>
           <n-select v-model:value="cfgOf(n).type" :options="TYPE_OPTS" size="small" style="width:104px" />
-          <n-checkbox v-model:checked="cfgOf(n).required" size="small">必填</n-checkbox>
-          <n-input v-if="cfgOf(n).type === 'select'" v-model:value="cfgOf(n).optionsText" size="small"
-            placeholder="选项、分隔" style="width:150px" />
-          <n-select v-model:value="cfgOf(n).auto" :options="AUTO_OPTS" size="small" style="width:132px" />
+          <template v-if="cfgOf(n).type === 'calc'">
+            <n-select v-model:value="cfgOf(n).calcKind" :options="CALC_OPTS" size="small" style="width:96px" />
+            <n-select v-if="cfgOf(n).calcKind === 'sum'" v-model:value="cfgOf(n).calcFields" multiple clearable
+              :options="fields.filter(x => x !== n).map(x => ({ label: x, value: x }))"
+              placeholder="选择求和字段" size="small" style="width:220px" />
+            <n-select v-else v-model:value="cfgOf(n).calcField" clearable
+              :options="fields.filter(x => x !== n).map(x => ({ label: x, value: x }))"
+              placeholder="选择金额字段" size="small" style="width:160px" />
+          </template>
+          <template v-else>
+            <n-checkbox v-model:checked="cfgOf(n).required" size="small">必填</n-checkbox>
+            <n-input v-if="cfgOf(n).type === 'select'" v-model:value="cfgOf(n).optionsText" size="small"
+              placeholder="选项、分隔" style="width:150px" />
+            <n-select v-model:value="cfgOf(n).auto" :options="AUTO_OPTS" size="small" style="width:132px" />
+          </template>
         </div>
         <div v-if="!fields.length" class="small faint">还没有字段：表格单元格改成「字段（填写）」，或在自由文本里写 {{字段名}}。</div>
       </div>
