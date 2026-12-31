@@ -187,7 +187,7 @@ table.dtab td,.ftab td{border:1px solid #666;padding:9px 12px;vertical-align:top
 .ftab td.lb{width:120px;background:#f2f2f2;font-weight:600}.signline{margin-top:44px;text-align:right;color:#999;font-size:12px}
 .ffe{color:#bbb}.ffv{color:#222}
 .dpage{color:#000}.dpage p{margin:0}.dpage table.dtab{border-collapse:collapse;table-layout:fixed}
-.dpage table.dtab td{word-break:break-all;overflow:hidden;-webkit-print-color-adjust:exact;print-color-adjust:exact}`
+.dpage table.dtab td{word-break:break-all;overflow-wrap:anywhere;overflow:visible;white-space:normal;-webkit-print-color-adjust:exact;print-color-adjust:exact}`
 
 function printHtml(title, html) {
   const w = window.open('', '_blank')

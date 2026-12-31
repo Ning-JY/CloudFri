@@ -17,9 +17,9 @@ const ff = (n) => `<span class="ff" data-f="${n}">{{${n}}}</span>`
 // 与后端新版解析一致的预览结构（dpage 页边距/行高/字体），访客演示签名区多行高度不塌
 const YONGYIN_PREVIEW = (() => {
   const td = (inner, span = 1, valign = 'middle', align = 'center') =>
-    `<td${span > 1 ? ` colspan="${span}"` : ''} style="border-top:0.5pt solid #000;border-bottom:0.5pt solid #000;border-left:0.5pt solid #000;border-right:0.5pt solid #000;padding:0pt 5.4pt 0pt 5.4pt;vertical-align:${valign};word-break:break-all"><div style="text-align:${align};margin-top:0;margin-bottom:0;line-height:28pt"><span style="font-family:&quot;FangSong&quot;,&quot;仿宋&quot;,&quot;STFangsong&quot;,serif;font-size:16pt">${inner}</span></div></td>`
+    `<td${span > 1 ? ` colspan="${span}"` : ''} style="border-top:0.5pt solid #000;border-bottom:0.5pt solid #000;border-left:0.5pt solid #000;border-right:0.5pt solid #000;padding:0pt 5.4pt 0pt 5.4pt;vertical-align:${valign};word-break:break-all;overflow-wrap:anywhere;white-space:normal"><div style="text-align:${align};margin-top:0;margin-bottom:0;line-height:28pt"><span style="font-family:&quot;FangSong&quot;,&quot;仿宋&quot;,&quot;STFangsong&quot;,serif;font-size:16pt">${inner}</span></div></td>`
   const row = (h, cells) => `<tr${h ? ` style="height:${h}pt"` : ''}>${cells}</tr>`
-  return `<div class="dpage" data-pv="3" data-pw="595.3" data-ph="841.9" style="padding:85.05pt 76.55pt 73.7pt 76.55pt;box-sizing:border-box">` +
+  return `<div class="dpage" data-pv="4" data-pw="595.3" data-ph="841.9" style="padding:85.05pt 76.55pt 73.7pt 76.55pt;box-sizing:border-box">` +
     `<p style="text-align:center;margin-top:0;margin-bottom:0;line-height:28pt"><span style="font-family:&quot;Microsoft YaHei&quot;,&quot;微软雅黑&quot;,sans-serif;font-size:20pt">宜宾规划设计咨询集团有限公司</span></p>` +
     `<p style="text-align:center;margin-top:0;margin-bottom:0;line-height:28pt"><span style="font-family:&quot;Microsoft YaHei&quot;,&quot;微软雅黑&quot;,sans-serif;font-size:22pt">用印申请表</span></p>` +
     `<table class="dtab" style="border-collapse:collapse;table-layout:fixed;width:96.36%">` +

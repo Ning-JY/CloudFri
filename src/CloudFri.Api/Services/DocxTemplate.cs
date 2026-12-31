@@ -12,7 +12,7 @@ namespace CloudFri.Api.Services;
 /// 直接操作 zip 内的 document.xml（及页眉页脚）：占位符可能被 Word 拆到多个 run，
 /// 一律先按段落合并文本再匹配；填充时只替换占位符区间、其余 run 原样保留，格式不丢。
 ///
-/// 预览解析（v3）系统性还原 Word 版式，避免复杂模板上传后格式丢失：
+/// 预览解析（v4）系统性还原 Word 版式，避免复杂模板上传后格式丢失：
 /// 样式继承链（docDefaults → 默认样式 → 段落/字符/表格样式 basedOn 链 → 直接格式）、
 /// 行高 trHeight、段落间距/行距/缩进/边框底纹、单元格垂直对齐/边距/底纹/边框（含表格级继承与
 /// insideH/insideV）、列宽、页面 sectPr 纸张与页边距、run 级字体字号加粗斜体下划线颜色上下标等。
@@ -25,7 +25,7 @@ public static class DocxTemplate
     private static readonly Regex Placeholder = new(@"\{\{\s*([^{}]+?)\s*\}\}", RegexOptions.Compiled);
 
     /// <summary>预览 HTML 版本标记：存量旧预览缺此标记时按原文件自动重生成。</summary>
-    public const string PreviewMarker = "data-pv=\"3\"";
+    public const string PreviewMarker = "data-pv=\"4\"";
 
     private static bool IsContentPart(string name) =>
         name == "word/document.xml" ||
@@ -162,10 +162,38 @@ public static class DocxTemplate
         var sb = new StringBuilder();
         sb.Append($"<div class=\"dpage\" {PreviewMarker} data-pw=\"{Pt(pageW)}\" data-ph=\"{Pt(pageH)}\" " +
                   $"style=\"padding:{Pt(mTop)}pt {Pt(mRight)}pt {Pt(mBottom)}pt {Pt(mLeft)}pt;box-sizing:border-box\">");
-        foreach (var el in body.Elements())
+        var elements = body.Elements().ToList();
+        for (var i = 0; i < elements.Count; i++)
         {
+            var el = elements[i];
             if (el.Name == W + "p") sb.Append(ParaHtml(el, ctx, null, inCell: false));
-            else if (el.Name == W + "tbl") sb.Append(TableHtml(el, ctx, contentW));
+            else if (el.Name == W + "tbl")
+            {
+                // 浮动定位表（tblpPr）：Word/WPS 里表格被 tblpY 下移，表后的段落先排在
+                // 表格上方空隙里（如出差表「申请时间」在文档顺序里在表后、视觉在表上）。
+                // 按 tblpY 估算能塞进空隙的后续段落，移到表前渲染，还原视觉顺序。
+                var tblpPr = el.Element(W + "tblPr")?.Element(W + "tblpPr");
+                var tblpY = AttrInt(tblpPr, "tblpY");
+                var vertAnchor = tblpPr?.Attribute(W + "vertAnchor")?.Value;
+                if (tblpY is > 0 && vertAnchor is "text" or "margin" or null)
+                {
+                    var gapPt = tblpY.Value / 20.0;
+                    var usedPt = 0.0;
+                    var j = i + 1;
+                    while (j < elements.Count && elements[j].Name == W + "p"
+                           && elements[j].Element(W + "pPr")?.Element(W + "sectPr") == null)
+                    {
+                        var h = ParaHeightPt(elements[j], ctx, contentW);
+                        if (usedPt + h > gapPt + 2) break; // 2pt 容差
+                        sb.Append(ParaHtml(elements[j], ctx, null, inCell: false));
+                        usedPt += h;
+                        j++;
+                    }
+                    sb.Append(TableHtml(el, ctx, contentW, mLeft, pageW));
+                    i = j - 1;
+                }
+                else sb.Append(TableHtml(el, ctx, contentW, mLeft, pageW));
+            }
         }
         sb.Append("</div>");
         return sb.ToString();
@@ -571,8 +599,33 @@ public static class DocxTemplate
         return $"<{tag} style=\"{style}\">{content}</{tag}>";
     }
 
+
+    /// <summary>估算段落高度（pt）：字号×行距×折行数+段前段后距，供浮动表空隙判断。</summary>
+    private static double ParaHeightPt(XElement p, StyleCtx ctx, int contentW)
+    {
+        var pPr = EffectivePPr(p, ctx, null);
+        var sizes = p.Descendants(W + "r")
+            .Select(r => RunSizePt(EffectiveRPr(p, r, ctx, null)) ?? 0).ToList();
+        var markSize = RunSizePt(MergePr(EffectiveRPr(p, null, ctx, null),
+            p.Element(W + "pPr")?.Element(W + "rPr"))) ?? 0;
+        var fontPt = Math.Max(sizes.DefaultIfEmpty(0).Max(), markSize);
+        if (fontPt <= 0) fontPt = 10.5;
+        var spacing = pPr?.Element(W + "spacing");
+        var line = AttrInt(spacing, "line");
+        var lineRule = spacing?.Attribute(W + "lineRule")?.Value;
+        var linePt = line is > 0
+            ? lineRule is "exact" or "atLeast" ? line.Value / 20.0 : fontPt * line.Value / 240.0
+            : fontPt * 1.2;
+        var text = ParaText(p);
+        var textPt = text.Sum(c => c < 128 ? fontPt * 0.55 : fontPt);
+        var lines = Math.Max(1, (int)Math.Ceiling(textPt / Math.Max(50, contentW / 20.0)));
+        var before = (AttrInt(spacing, "before") ?? 0) / 20.0;
+        var after = (AttrInt(spacing, "after") ?? 0) / 20.0;
+        return lines * linePt + before + after;
+    }
+
     // ---------- 表格 ----------
-    private static string TableHtml(XElement tbl, StyleCtx ctx, int contentW)
+    private static string TableHtml(XElement tbl, StyleCtx ctx, int contentW, int mLeft = 1440, int pageW = 11906)
     {
         var tblStyleId = tbl.Element(W + "tblPr")?.Element(W + "tblStyle")?.Attribute(W + "val")?.Value
                          ?? ctx.DefaultTableStyle;
@@ -607,12 +660,27 @@ public static class DocxTemplate
         var tblWType = tblW?.Attribute(W + "type")?.Value;
         if (tblWType == "pct" && tblWVal is > 0)
             tblStyles.Add($"width:{(tblWVal.Value / 50.0).ToString("0.##", CultureInfo.InvariantCulture)}%");
+        // 浮动表 tblpPr 横向定位：tblpX 按锚点换算成相对正文区左缘的偏移（可为负，溢入页边距）。
+        var tblpPr = tblPr?.Element(W + "tblpPr");
+        var tblpX = AttrInt(tblpPr, "tblpX");
+        var horzAnchor = tblpPr?.Attribute(W + "horzAnchor")?.Value;
+        int? floatLeft = tblpX == null ? null
+            : horzAnchor == "page" ? tblpX.Value - mLeft : tblpX.Value;
+        if (tblWType == "pct" && tblWVal is > 0) { /* 上面已加 */ }
         else if (tblWType == "dxa" && tblWVal is > 0)
-            tblStyles.Add($"width:{Math.Min(100, tblWVal.Value * 100.0 / contentW).ToString("0.##", CultureInfo.InvariantCulture)}%");
-        else tblStyles.Add("width:100%");
+        {
+            // 表宽超过正文区时按原宽溢入页边距（上限到纸边），列宽与字号比例不被压缩；
+            // 旧版封顶 100% 把列压窄、文字被裁。
+            var avail = pageW - mLeft - (floatLeft ?? 0);
+            var wTwips = Math.Min(tblWVal.Value, Math.Max(contentW, avail));
+            tblStyles.Add($"width:{(wTwips * 100.0 / contentW).ToString("0.##", CultureInfo.InvariantCulture)}%");
+        }
+        else if (tblWType != "pct") tblStyles.Add("width:100%");
         var tblJc = tblPr?.Element(W + "jc")?.Attribute(W + "val")?.Value;
         var tblInd = AttrInt(tblPr?.Element(W + "tblInd"), "w");
-        if (tblJc == "center") tblStyles.Add("margin-left:auto;margin-right:auto");
+        if (floatLeft != null)
+            tblStyles.Add($"margin-left:{(floatLeft.Value * 100.0 / contentW).ToString("0.##", CultureInfo.InvariantCulture)}%");
+        else if (tblJc == "center") tblStyles.Add("margin-left:auto;margin-right:auto");
         else if (tblJc is "right" or "end") tblStyles.Add("margin-left:auto");
         else if (tblInd is > 0) tblStyles.Add($"margin-left:{Pt(tblInd.Value)}pt");
         var tblShd = ShdCss(tblPr?.Element(W + "shd"));
@@ -698,8 +766,9 @@ public static class DocxTemplate
                 if (rowH != null && rowspan == 1) cellStyles.Add($"height:{rowH}pt");
                 var textDir = tcPr?.Element(W + "textDirection")?.Attribute(W + "val")?.Value;
                 if (textDir is "tbRl" or "tbRlV") cellStyles.Add("writing-mode:vertical-rl");
-                if (OnOff(tcPr?.Element(W + "noWrap"))) cellStyles.Add("white-space:nowrap");
-                cellStyles.Add("word-break:break-all");
+                // tcPr/noWrap 在 WPS/Word 固定布局下仍会换行（出差表每格都带），
+                // 预览若照搬 white-space:nowrap 会把长标签/填写值截断，故忽略并强制换行。
+                cellStyles.Add("white-space:normal;word-break:break-all;overflow-wrap:anywhere;overflow:visible");
                 if (gridTotal == 0)
                 {
                     var tcW = tcPr?.Element(W + "tcW");
@@ -718,7 +787,7 @@ public static class DocxTemplate
                 foreach (var el in tc.Elements())
                 {
                     if (el.Name == W + "p") { sb.Append(ParaHtml(el, ctx, tblStyleId, inCell: true)); hasContent = true; }
-                    else if (el.Name == W + "tbl") { sb.Append(TableHtml(el, ctx, contentW)); hasContent = true; }
+                    else if (el.Name == W + "tbl") { sb.Append(TableHtml(el, ctx, contentW, mLeft, pageW)); hasContent = true; }
                 }
                 if (!hasContent) sb.Append("&nbsp;");
                 sb.Append("</td>");
