@@ -252,7 +252,8 @@ public class ContractFile
     public DateTime UploadedAt { get; set; } = DateTime.Now;
 }
 
-/// <summary>流程模板定义。SchemaJson 存放 fields 与 opinions 配置（与前端原型一致）。</summary>
+/// <summary>流程模板定义。Kind=schema：SchemaJson 存放 fields 与 opinions 配置（原有三件套）；
+/// Kind=docx：上传 Word 模板，文件与字段配置在 FormTemplateVersion 里带版本保存，CurrentVersionId 指向当前版。</summary>
 public class FormTemplate
 {
     public int Id { get; set; }
@@ -263,9 +264,32 @@ public class FormTemplate
     public string SchemaJson { get; set; } = "{}";
     public int Sort { get; set; }
     public bool IsActive { get; set; } = true;
+    /// <summary>schema（内置字段配置）/ docx（上传 Word 占位符模板）。</summary>
+    public string Kind { get; set; } = "schema";
+    /// <summary>docx 模板当前版本 Id（schema 模板为空）。</summary>
+    public int? CurrentVersionId { get; set; }
 }
 
-/// <summary>流程表单填写记录。DataJson 为字段值字典。</summary>
+/// <summary>Word 流程模板的一个版本：重新上传同模板生成新版本，旧版本保留供旧记录按原版式打开/下载。</summary>
+public class FormTemplateVersion
+{
+    public int Id { get; set; }
+    public int TemplateId { get; set; }
+    public int Version { get; set; }
+    /// <summary>模板 docx 在存储区的落盘全路径。</summary>
+    public string StoredPath { get; set; } = "";
+    public string? OriginalFileName { get; set; }
+    /// <summary>字段配置 JSON：[{name,type,required,options,default,auto}]，type=text/textarea/date/number/select，
+    /// auto=user/department/today（自动带入当前用户姓名/部门/今天日期）。</summary>
+    public string FieldsJson { get; set; } = "[]";
+    /// <summary>解析生成的预览 HTML（占位符为 span.ff[data-f]），上传时生成、随版本保存。</summary>
+    public string PreviewHtml { get; set; } = "";
+    public int? CreatedByUserId { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>流程表单填写记录。DataJson 为字段值字典。docx 记录绑定模板版本并快照字段配置与预览 HTML，
+/// 模板后来改版旧记录仍按旧版式。DepartmentId 为填写人归属部门（数据隔离；存量为空对已挂部门账号可见）。</summary>
 public class FormRecord
 {
     public int Id { get; set; }
@@ -276,6 +300,16 @@ public class FormRecord
     public int? CreatedByUserId { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.Now;
     public DateTime UpdatedAt { get; set; } = DateTime.Now;
+    /// <summary>docx 模板版本 Id（schema 记录为空）。</summary>
+    public int? TemplateVersionId { get; set; }
+    /// <summary>填写时的字段配置快照 JSON（docx 记录）。</summary>
+    public string? FieldsSnapshotJson { get; set; }
+    /// <summary>填写时的预览 HTML 快照（docx 记录）。</summary>
+    public string? PreviewSnapshotHtml { get; set; }
+    /// <summary>归属部门（填写人主部门，数据权限隔离用）。</summary>
+    public int? DepartmentId { get; set; }
+    /// <summary>草稿 / 已保存。</summary>
+    public string Status { get; set; } = "已保存";
 }
 
 /// <summary>资料库文档（规章制度/规范文件/标准图集/其他资料）。</summary>

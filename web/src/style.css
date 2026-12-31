@@ -305,6 +305,13 @@ body {
 .ftab td.lb { width: 120px; background: #f2f6f3; font-weight: 600; white-space: nowrap; }
 .ftab .opinion { min-height: 84px; }
 .ftab .signline { margin-top: 40px; text-align: right; color: #98a29b; font-size: 12px; }
+/* Word 模板预览（docx 解析 HTML，近似正式版式） */
+.docx-paper { color: #222; font-size: 14px; line-height: 1.7; }
+.docx-paper p { margin: 4px 0; }
+.docx-paper table.dtab { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14px; margin: 8px 0; }
+.docx-paper table.dtab td { border: 1px solid #9aa5a0; padding: 9px 12px; vertical-align: top; line-height: 1.7; word-break: break-all; }
+.docx-paper .ffe { color: #b9c2dc; }
+.docx-paper .ffv { color: #1d3fae; font-weight: 600; }
 .tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
 .tpl-card { border: 1px solid var(--line); border-radius: 14px; padding: 16px; background: #fbfcfb; text-align: left; width: 100%; cursor: pointer; font: inherit; }
 .tpl-card:hover { border-color: var(--pri); box-shadow: 0 6px 18px rgba(24, 97, 64, .10); }

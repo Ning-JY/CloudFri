@@ -7,10 +7,24 @@ export const GUEST_KEY = 'cloudfri_guest'
 export const isGuest = () => sessionStorage.getItem(GUEST_KEY) === '1'
 
 // 与后端种子一致的三张流程模板（SeedData.cs）
+const YONGYIN_FIELDS = JSON.stringify([
+  { name: '用印事由', type: 'textarea', required: true }, { name: '印章类别', type: 'select', required: true, options: ['公司公章', '合同专用章', '财务专用章', '法人章'] },
+  { name: '用印文件份数', type: 'number', required: true }, { name: '申请部门', type: 'text', auto: 'department' },
+  { name: '经办人', type: 'text', auto: 'user' }, { name: '文件报送单位', type: 'text', required: true },
+  { name: '文件主要内容', type: 'textarea', required: true }
+])
+const ff = (n) => `<span class="ff" data-f="${n}">{{${n}}}</span>`
+const YONGYIN_PREVIEW = `<p style="text-align:center;font-size:18pt;font-weight:700">宜宾规划设计咨询集团有限公司</p><p style="text-align:center;font-size:16pt;font-weight:700">用印申请表</p><table class="dtab"><colgroup><col style="width:22%"><col style="width:78%"></colgroup>` +
+  [['用印事由', ff('用印事由')], ['印章类别', ff('印章类别')], ['用印文件份数', ff('用印文件份数')],
+   ['申请部门及经办人', ff('申请部门') + ' ' + ff('经办人')], ['文件报送单位', ff('文件报送单位')], ['文件主要内容', ff('文件主要内容')],
+   ['部门负责人意见：', ''], ['分管领导意见：', ''], ['总经理意见：', ''], ['董事长意见：', ''], ['印章保管员存档签字确认：', '']]
+   .map(([a, b]) => `<tr><td>${a}</td><td>${b || '&nbsp;<br>&nbsp;'}</td></tr>`).join('') +
+  `</table><p>备注：部门填写初审意见，领导签署审批意见。</p>`
 const FORM_TEMPLATES = [
-  { id: 1, key: 'seal', name: '盖章申请表', code: 'YZ', desc: '对外报送、合同文件等用印申请，审批意见栏打印后手签。', schemaJson: '{"byKey":"applicant","fields":[{"k":"dept","lb":"申请部门","ph":"如：造价咨询一部"},{"k":"applicant","lb":"申请人","ph":"姓名"},{"k":"reason","lb":"用印事由","ph":"说明用印事由","w":2},{"k":"sealType","lb":"印章类别","type":"sel","opts":["公司公章","合同专用章","财务专用章","法人章"]},{"k":"copies","lb":"用印文件份数","ph":"如：3 份"},{"k":"docName","lb":"用印文件名称","ph":"文件名称","w":2},{"k":"sendTo","lb":"文件报送单位","ph":"报送单位"},{"k":"date","lb":"申请日期","type":"date"}],"opinions":["部门负责人意见","分管领导意见","总经理意见","印章保管员存档确认"]}' },
-  { id: 2, key: 'expense', name: '费用报销单', code: 'BX', desc: '差旅、办公、招待等费用报销，含费用类别、票据张数与收款方式。', schemaJson: '{"byKey":"person","fields":[{"k":"person","lb":"报销人","ph":"姓名"},{"k":"dept","lb":"所属部门","ph":"如：造价咨询二部"},{"k":"reason","lb":"报销事由","ph":"说明报销事由","w":2},{"k":"cat","lb":"费用类别","type":"sel","opts":["差旅费","办公费","业务招待费","交通费","其他"]},{"k":"amount","lb":"报销金额（元）","ph":"0.00"},{"k":"bills","lb":"票据张数","ph":"如：5 张"},{"k":"payway","lb":"收款方式","type":"sel","opts":["银行转账","现金","冲抵借款"]},{"k":"date","lb":"报销日期","type":"date"}],"opinions":["部门负责人意见","财务审核意见","总经理意见"]}' },
-  { id: 3, key: 'leave', name: '请假申请表', code: 'QJ', desc: '事假、病假、年休假、调休等请假申请。', schemaJson: '{"byKey":"name","fields":[{"k":"name","lb":"申请人","ph":"姓名"},{"k":"dept","lb":"所属部门","ph":"部门"},{"k":"kind","lb":"请假类别","type":"sel","opts":["事假","病假","年休假","调休","其他"]},{"k":"days","lb":"请假天数","ph":"如：2 天"},{"k":"range","lb":"请假时间","ph":"如：10月28日—10月29日","w":2},{"k":"reason","lb":"请假事由","ph":"说明事由","w":2},{"k":"date","lb":"申请日期","type":"date"}],"opinions":["部门负责人意见","分管领导意见"]}' }
+  { id: 4, key: 'yongyin', name: '用印申请表', code: 'YY', desc: 'Word 模板：在线填写、预览打印，意见栏打印后手签。', kind: 'docx', version: 1, versionId: 1, isActive: true, schemaJson: '{}', fieldsJson: YONGYIN_FIELDS, previewHtml: YONGYIN_PREVIEW },
+  { id: 1, kind: 'schema', isActive: true, key: 'seal', name: '盖章申请表', code: 'YZ', desc: '对外报送、合同文件等用印申请，审批意见栏打印后手签。', schemaJson: '{"byKey":"applicant","fields":[{"k":"dept","lb":"申请部门","ph":"如：造价咨询一部"},{"k":"applicant","lb":"申请人","ph":"姓名"},{"k":"reason","lb":"用印事由","ph":"说明用印事由","w":2},{"k":"sealType","lb":"印章类别","type":"sel","opts":["公司公章","合同专用章","财务专用章","法人章"]},{"k":"copies","lb":"用印文件份数","ph":"如：3 份"},{"k":"docName","lb":"用印文件名称","ph":"文件名称","w":2},{"k":"sendTo","lb":"文件报送单位","ph":"报送单位"},{"k":"date","lb":"申请日期","type":"date"}],"opinions":["部门负责人意见","分管领导意见","总经理意见","印章保管员存档确认"]}' },
+  { id: 2, kind: 'schema', isActive: true, key: 'expense', name: '费用报销单', code: 'BX', desc: '差旅、办公、招待等费用报销，含费用类别、票据张数与收款方式。', schemaJson: '{"byKey":"person","fields":[{"k":"person","lb":"报销人","ph":"姓名"},{"k":"dept","lb":"所属部门","ph":"如：造价咨询二部"},{"k":"reason","lb":"报销事由","ph":"说明报销事由","w":2},{"k":"cat","lb":"费用类别","type":"sel","opts":["差旅费","办公费","业务招待费","交通费","其他"]},{"k":"amount","lb":"报销金额（元）","ph":"0.00"},{"k":"bills","lb":"票据张数","ph":"如：5 张"},{"k":"payway","lb":"收款方式","type":"sel","opts":["银行转账","现金","冲抵借款"]},{"k":"date","lb":"报销日期","type":"date"}],"opinions":["部门负责人意见","财务审核意见","总经理意见"]}' },
+  { id: 3, kind: 'schema', isActive: true, key: 'leave', name: '请假申请表', code: 'QJ', desc: '事假、病假、年休假、调休等请假申请。', schemaJson: '{"byKey":"name","fields":[{"k":"name","lb":"申请人","ph":"姓名"},{"k":"dept","lb":"所属部门","ph":"部门"},{"k":"kind","lb":"请假类别","type":"sel","opts":["事假","病假","年休假","调休","其他"]},{"k":"days","lb":"请假天数","ph":"如：2 天"},{"k":"range","lb":"请假时间","ph":"如：10月28日—10月29日","w":2},{"k":"reason","lb":"请假事由","ph":"说明事由","w":2},{"k":"date","lb":"申请日期","type":"date"}],"opinions":["部门负责人意见","分管领导意见"]}' }
 ]
 
 let seq = 1000
@@ -739,11 +753,15 @@ export function guestAdapter(config) {
   }
 
   // ===== 流程模板 =====
-  if (path === '/forms/templates' && method === 'get') return J(FORM_TEMPLATES)
+  if (path === '/forms/templates' && method === 'get') return J(FORM_TEMPLATES.filter(x => x.isActive))
+  if (path === '/forms/fill-context' && method === 'get') return J({ userName: '访客', department: '工程咨询事业部', today: today() })
   if (path === '/forms/records' && method === 'get') {
     let rows = [...db.records]
     if (params.templateId) rows = rows.filter(r => r.templateId === +params.templateId)
-    if (params.q) { const q = String(params.q); rows = rows.filter(r => r.no.includes(q) || (r.filledByName || '').includes(q)) }
+    if (params.q) { const q = String(params.q); rows = rows.filter(r => r.no.includes(q) || (r.filledByName || '').includes(q) || r.dataJson.includes(q)) }
+    if (params.filledBy) rows = rows.filter(r => (r.filledByName || '').includes(String(params.filledBy)))
+    if (params.from) rows = rows.filter(r => r.createdAt.slice(0, 10) >= params.from)
+    if (params.to) rows = rows.filter(r => r.createdAt.slice(0, 10) <= params.to)
     rows.sort((a, b) => b.id - a.id)
     return J({ rows: pageOf(rows, params), total: rows.length })
   }
@@ -751,19 +769,32 @@ export function guestAdapter(config) {
     const tpl = FORM_TEMPLATES.find(t => t.id === body.templateId); if (!tpl) return fail(config, 400, '模板不存在')
     const year = new Date().getFullYear()
     const count = db.records.filter(r => r.no.startsWith(`${tpl.code}-${year}-`)).length
-    const byKey = JSON.parse(tpl.schemaJson).byKey
+    const byKey = tpl.kind === 'docx' ? null : JSON.parse(tpl.schemaJson).byKey
     const rec = {
       id: nid(), no: `${tpl.code}-${year}-${String(count + 1).padStart(3, '0')}`, templateId: tpl.id,
-      templateName: tpl.name, templateKey: tpl.key,
+      templateName: tpl.name, templateKey: tpl.key, templateKind: tpl.kind, templateVersionId: tpl.versionId || null,
+      status: body.status === '草稿' ? '草稿' : '已保存', departmentId: 1,
       dataJson: JSON.stringify(body.data || {}),
-      filledByName: byKey ? (body.data?.[byKey] ?? null) : null,
+      fieldsJson: tpl.fieldsJson || null, previewHtml: tpl.previewHtml || null, schemaJson: tpl.schemaJson,
+      filledByName: byKey ? (body.data?.[byKey] ?? null) : '访客',
       createdAt: nowIso(), updatedAt: nowIso()
     }
     db.records.push(rec)
     return J({ id: rec.id, no: rec.no })
   }
+  if ((m = M(/^\/forms\/records\/(\d+)\/download$/)) && method === 'get') {
+    const r = db.records.find(x => x.id === +m[1]); if (!r) return notFound(config, '记录')
+    const data = JSON.parse(r.dataJson)
+    const text = Object.entries(data).map(([k, v]) => `${k}：${v}`).join('\n')
+    return J(new Blob([`${r.templateName}（${r.no}）\n` + text], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }))
+  }
+  if ((m = M(/^\/forms\/records\/(\d+)$/)) && method === 'get') {
+    const r = db.records.find(x => x.id === +m[1]); if (!r) return notFound(config, '记录')
+    return J(r)
+  }
   if ((m = M(/^\/forms\/records\/(\d+)$/)) && method === 'put') {
-    const r = db.records.find(x => x.id === +m[1]); if (r) { r.dataJson = JSON.stringify(body.data || {}); r.updatedAt = nowIso() }
+    const r = db.records.find(x => x.id === +m[1])
+    if (r) { r.dataJson = JSON.stringify(body.data || {}); if (body.status) r.status = body.status; r.updatedAt = nowIso() }
     return J({ id: +m[1] })
   }
   if ((m = M(/^\/forms\/records\/(\d+)$/)) && method === 'delete') {

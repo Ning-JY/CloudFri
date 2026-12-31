@@ -45,6 +45,7 @@ public static class Permissions
         new("form:create", "填写流程表单", "流程模板"),
         new("form:edit", "编辑流程记录", "流程模板"),
         new("form:delete", "删除流程记录", "流程模板"),
+        new("form:template", "流程模板管理（上传/改版/停用）", "流程模板"),
         // 工具与分析
         new("report:generate", "报告生成", "工具与分析"),
         new("feecalc:use", "收费测算", "工具与分析"),
@@ -69,14 +70,15 @@ public static class Permissions
     private static string[] Codes(params string[] prefixes) =>
         AllCodes.Where(c => prefixes.Any(p => c.StartsWith(p))).ToArray();
 
-    private static readonly string[] BusinessAll = Codes("project:", "contract:", "fee:", "bid:", "library:", "form:");
+    private static readonly string[] BusinessAll = Codes("project:", "contract:", "fee:", "bid:", "library:", "form:")
+        .Where(c => c != "form:template").ToArray();
     private static readonly string[] ViewAll = AllCodes.Where(c => c.EndsWith(":view")).ToArray();
 
     public static readonly PresetRole[] Presets =
     {
         new("super_admin", "超级管理员", 1, "全部权限，不可删除、不可改权限", AllCodes, 1),
         new("sys_admin", "系统管理员", 2, "成员/部门/字典/角色/账号管理，无业务写操作",
-            ViewAll.Concat(new[] { "member:manage", "dept:manage", "user:manage", "role:manage", "menu:manage", "settings:dict", "stats:view" }).Distinct().ToArray(), 1),
+            ViewAll.Concat(new[] { "member:manage", "dept:manage", "user:manage", "role:manage", "menu:manage", "settings:dict", "stats:view", "form:template" }).Distinct().ToArray(), 1),
         new("dept_leader", "部门负责人", 3, "业务全权限（含删除与确认收款）",
             BusinessAll.Concat(new[] { "report:generate", "feecalc:use", "stats:view", "member:view" }).Distinct().ToArray(), 2),
         new("member", "普通成员", 4, "业务查看/新增/编辑，无删除、无确认收款",

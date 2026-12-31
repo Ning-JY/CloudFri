@@ -314,6 +314,12 @@ namespace CloudFri.Api.Data.Migrations
                         .IsRequired()
                         .HasColumnType("longtext");
 
+                    b.Property<int?>("DepartmentId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("FieldsSnapshotJson")
+                        .HasColumnType("longtext");
+
                     b.Property<string>("FilledByName")
                         .HasColumnType("longtext");
 
@@ -321,7 +327,17 @@ namespace CloudFri.Api.Data.Migrations
                         .IsRequired()
                         .HasColumnType("longtext");
 
+                    b.Property<string>("PreviewSnapshotHtml")
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
                     b.Property<int>("TemplateId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("TemplateVersionId")
                         .HasColumnType("int");
 
                     b.Property<DateTime>("UpdatedAt")
@@ -344,6 +360,9 @@ namespace CloudFri.Api.Data.Migrations
                         .IsRequired()
                         .HasColumnType("longtext");
 
+                    b.Property<int?>("CurrentVersionId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Desc")
                         .HasColumnType("longtext");
 
@@ -353,6 +372,10 @@ namespace CloudFri.Api.Data.Migrations
                     b.Property<string>("Key")
                         .IsRequired()
                         .HasColumnType("varchar(255)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("longtext");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -371,6 +394,49 @@ namespace CloudFri.Api.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("FormTemplates");
+                });
+
+            modelBuilder.Entity("CloudFri.Api.Entities.FormTemplateVersion", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int?>("CreatedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("FieldsJson")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("OriginalFileName")
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("PreviewHtml")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("StoredPath")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<int>("TemplateId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TemplateId", "Version")
+                        .IsUnique();
+
+                    b.ToTable("FormTemplateVersions");
                 });
 
             modelBuilder.Entity("CloudFri.Api.Entities.GcfxParse", b =>

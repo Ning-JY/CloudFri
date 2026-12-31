@@ -5,42 +5,248 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CloudFri.Api.Services;
 
-/// <summary>流程表单业务：模板读取、记录增删改与编号生成（控制器只做接参/返回）。</summary>
+/// <summary>流程表单业务：模板（schema 内置 + docx 上传带版本）读取/管理、记录增删改与编号生成、
+/// 部门数据隔离（记录归属填写人部门，规则同 DataScopeService；无部门账号看不到）。
+/// docx 记录绑定模板版本并快照字段配置与预览 HTML，模板改版不影响旧记录版式。</summary>
 public class FormService
 {
     private readonly AppDbContext _db;
-    public FormService(AppDbContext db) => _db = db;
+    private readonly DataScopeService _scope;
+    private readonly FileStorage _storage;
+    public FormService(AppDbContext db, DataScopeService scope, FileStorage storage)
+    { _db = db; _scope = scope; _storage = storage; }
 
-    public record RecordReq(int TemplateId, Dictionary<string, JsonElement> Data);
-    public record RecordUpdateReq(Dictionary<string, JsonElement> Data);
+    public record RecordReq(int TemplateId, Dictionary<string, JsonElement> Data, string? Status = null);
+    public record RecordUpdateReq(Dictionary<string, JsonElement> Data, string? Status = null);
+    public record FieldCfg(string Name, string Type = "text", bool Required = false,
+        List<string>? Options = null, string? Default = null, string? Auto = null);
+    public record TemplateMetaReq(string Name, string? Code, string? Desc, int? Sort, List<FieldCfg>? Fields);
 
-    public async Task<object> TemplatesAsync()
+    private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+    // ---------- 模板读取 ----------
+    public async Task<object> TemplatesAsync(bool includeInactive = false)
     {
-        return await _db.FormTemplates.Where(x => x.IsActive).OrderBy(x => x.Sort)
-            .Select(x => new { x.Id, x.Key, x.Name, x.Code, x.Desc, x.SchemaJson })
-            .ToListAsync();
+        var query = _db.FormTemplates.AsQueryable();
+        if (!includeInactive) query = query.Where(x => x.IsActive);
+        var tpls = await query.OrderBy(x => x.Sort).ThenBy(x => x.Id).ToListAsync();
+        var versionIds = tpls.Where(t => t.CurrentVersionId != null).Select(t => t.CurrentVersionId!.Value).ToList();
+        var versions = await _db.FormTemplateVersions.Where(v => versionIds.Contains(v.Id))
+            .ToDictionaryAsync(v => v.Id);
+        return tpls.Select(t =>
+        {
+            FormTemplateVersion? v = t.CurrentVersionId is int vid && versions.TryGetValue(vid, out var vv) ? vv : null;
+            return new
+            {
+                t.Id, t.Key, t.Name, t.Code, t.Desc, t.SchemaJson, t.Kind, t.IsActive, t.Sort,
+                Version = v?.Version, VersionId = v?.Id,
+                FieldsJson = v?.FieldsJson, PreviewHtml = v?.PreviewHtml,
+                OriginalFileName = v?.OriginalFileName
+            };
+        }).ToList();
     }
 
-    public async Task<object> RecordsAsync(int? templateId = null, string? q = null, int page = 1, int pageSize = 15)
+    // ---------- 模板管理（form:template） ----------
+    /// <summary>上传 docx 新建模板（templateId 为空）或给现有模板发新版本。返回 (模板Id, 错误)。</summary>
+    public async Task<(int? Id, string? Error)> UploadTemplateAsync(
+        int? templateId, string? name, string? code, string? desc, IFormFile file, int userId)
     {
+        var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+        if (ext == ".doc") return (null, "不支持 .doc 旧格式，请在 Word 中另存为 .docx 后再上传");
+        if (ext != ".docx") return (null, "只支持上传 .docx 模板文件");
+        if (file.Length == 0 || file.Length > 20 * 1024 * 1024) return (null, "模板文件为空或超过 20MB");
+
+        byte[] bytes;
+        using (var ms = new MemoryStream()) { await file.CopyToAsync(ms); bytes = ms.ToArray(); }
+        List<string> fieldNames;
+        string preview;
+        try
+        {
+            fieldNames = DocxTemplate.ExtractFields(bytes);
+            preview = DocxTemplate.PreviewHtml(bytes);
+        }
+        catch { return (null, "无法解析该文件，请确认是有效的 .docx 且占位符为 {{字段名}} 格式"); }
+        if (fieldNames.Count == 0) return (null, "模板中没有找到 {{字段名}} 占位符，请在 Word 里把要填写处写成 {{字段名}}");
+
+        FormTemplate tpl;
+        if (templateId is int tid)
+        {
+            var found = await _db.FormTemplates.FindAsync(tid);
+            if (found == null) return (null, "模板不存在");
+            if (found.Kind != "docx") return (null, "内置模板不能上传改版，请新建 Word 模板");
+            tpl = found;
+        }
+        else
+        {
+            if (string.IsNullOrWhiteSpace(name)) return (null, "请填写模板名称");
+            tpl = new FormTemplate
+            {
+                Key = "docx-" + Guid.NewGuid().ToString("N")[..8],
+                Name = name.Trim(),
+                Code = string.IsNullOrWhiteSpace(code) ? "LC" : code.Trim().ToUpperInvariant(),
+                Desc = desc, Kind = "docx", SchemaJson = "{}",
+                Sort = (await _db.FormTemplates.MaxAsync(x => (int?)x.Sort) ?? 0) + 1
+            };
+            _db.FormTemplates.Add(tpl);
+            await _db.SaveChangesAsync();
+        }
+
+        // 新版本字段配置：沿用上一版同名字段的配置，新字段给默认文本型
+        var prevFields = new List<FieldCfg>();
+        if (tpl.CurrentVersionId is int prevId)
+        {
+            var prev = await _db.FormTemplateVersions.FindAsync(prevId);
+            if (prev != null) prevFields = ParseFields(prev.FieldsJson);
+        }
+        var fields = fieldNames.Select(n =>
+            prevFields.FirstOrDefault(f => f.Name == n) ?? new FieldCfg(n)).ToList();
+
+        var stored = await _storage.SaveAsync(new MemoryStream(bytes), file.FileName, "form-templates");
+        var versionNo = (await _db.FormTemplateVersions.Where(v => v.TemplateId == tpl.Id)
+            .MaxAsync(v => (int?)v.Version) ?? 0) + 1;
+        var ver = new FormTemplateVersion
+        {
+            TemplateId = tpl.Id, Version = versionNo, StoredPath = stored,
+            OriginalFileName = file.FileName,
+            FieldsJson = JsonSerializer.Serialize(fields, JsonOpts),
+            PreviewHtml = preview, CreatedByUserId = userId
+        };
+        _db.FormTemplateVersions.Add(ver);
+        await _db.SaveChangesAsync();
+        tpl.CurrentVersionId = ver.Id;
+        tpl.IsActive = true;
+        await _db.SaveChangesAsync();
+        return (tpl.Id, null);
+    }
+
+    /// <summary>改模板名称/编号/说明/排序与当前版字段配置（不发新版本；旧记录有快照不受影响）。</summary>
+    public async Task<string?> UpdateTemplateAsync(int id, TemplateMetaReq req)
+    {
+        var tpl = await _db.FormTemplates.FindAsync(id);
+        if (tpl == null) return "模板不存在";
+        if (!string.IsNullOrWhiteSpace(req.Name)) tpl.Name = req.Name.Trim();
+        if (!string.IsNullOrWhiteSpace(req.Code)) tpl.Code = req.Code.Trim().ToUpperInvariant();
+        tpl.Desc = req.Desc;
+        if (req.Sort is int s) tpl.Sort = s;
+        if (req.Fields != null && tpl.Kind == "docx" && tpl.CurrentVersionId is int vid)
+        {
+            var ver = await _db.FormTemplateVersions.FindAsync(vid);
+            if (ver != null)
+            {
+                var validTypes = new[] { "text", "textarea", "date", "number", "select" };
+                var validAuto = new[] { "user", "department", "today" };
+                var fields = req.Fields.Select(f => f with
+                {
+                    Type = validTypes.Contains(f.Type) ? f.Type : "text",
+                    Auto = f.Auto != null && validAuto.Contains(f.Auto) ? f.Auto : null,
+                    Options = f.Type == "select" ? (f.Options ?? new()).Where(o => !string.IsNullOrWhiteSpace(o)).ToList() : null
+                }).ToList();
+                ver.FieldsJson = JsonSerializer.Serialize(fields, JsonOpts);
+            }
+        }
+        await _db.SaveChangesAsync();
+        return null;
+    }
+
+    public async Task<bool> SetTemplateActiveAsync(int id, bool active)
+    {
+        var tpl = await _db.FormTemplates.FindAsync(id);
+        if (tpl == null) return false;
+        tpl.IsActive = active;
+        await _db.SaveChangesAsync();
+        return true;
+    }
+
+    /// <summary>复制模板：docx 模板复制当前版文件为新模板 v1；schema 模板复制 SchemaJson。</summary>
+    public async Task<int?> CopyTemplateAsync(int id, int userId)
+    {
+        var src = await _db.FormTemplates.FindAsync(id);
+        if (src == null) return null;
+        var tpl = new FormTemplate
+        {
+            Key = (src.Kind == "docx" ? "docx-" : "copy-") + Guid.NewGuid().ToString("N")[..8],
+            Name = src.Name + "（副本）", Code = src.Code, Desc = src.Desc,
+            SchemaJson = src.SchemaJson, Kind = src.Kind,
+            Sort = (await _db.FormTemplates.MaxAsync(x => (int?)x.Sort) ?? 0) + 1
+        };
+        _db.FormTemplates.Add(tpl);
+        await _db.SaveChangesAsync();
+        if (src.Kind == "docx" && src.CurrentVersionId is int vid)
+        {
+            var sv = await _db.FormTemplateVersions.FindAsync(vid);
+            if (sv != null && File.Exists(sv.StoredPath))
+            {
+                await using var fs = File.OpenRead(sv.StoredPath);
+                var stored = await _storage.SaveAsync(fs, sv.OriginalFileName ?? "template.docx", "form-templates");
+                var ver = new FormTemplateVersion
+                {
+                    TemplateId = tpl.Id, Version = 1, StoredPath = stored,
+                    OriginalFileName = sv.OriginalFileName, FieldsJson = sv.FieldsJson,
+                    PreviewHtml = sv.PreviewHtml, CreatedByUserId = userId
+                };
+                _db.FormTemplateVersions.Add(ver);
+                await _db.SaveChangesAsync();
+                tpl.CurrentVersionId = ver.Id;
+                await _db.SaveChangesAsync();
+            }
+        }
+        return tpl.Id;
+    }
+
+    // ---------- 记录 ----------
+    public async Task<object> RecordsAsync(int? templateId = null, string? q = null,
+        string? from = null, string? to = null, string? filledBy = null, int page = 1, int pageSize = 15)
+    {
+        var scope = await _scope.CurrentAsync();
         var query = _db.FormRecords.AsQueryable();
+        if (scope.NoDepartment) query = query.Where(x => false);
+        else if (!scope.All) query = query.Where(x => x.DepartmentId == null || scope.DeptIds.Contains(x.DepartmentId.Value));
         if (templateId != null) query = query.Where(x => x.TemplateId == templateId);
-        if (!string.IsNullOrWhiteSpace(q)) query = query.Where(x => x.No.Contains(q) || (x.FilledByName != null && x.FilledByName.Contains(q)));
+        if (!string.IsNullOrWhiteSpace(q))
+            query = query.Where(x => x.No.Contains(q) || (x.FilledByName != null && x.FilledByName.Contains(q)) || x.DataJson.Contains(q));
+        if (!string.IsNullOrWhiteSpace(filledBy))
+            query = query.Where(x => x.FilledByName != null && x.FilledByName.Contains(filledBy));
+        if (DateTime.TryParse(from, out var f)) query = query.Where(x => x.CreatedAt >= f.Date);
+        if (DateTime.TryParse(to, out var t)) query = query.Where(x => x.CreatedAt < t.Date.AddDays(1));
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 100000);
         var total = await query.CountAsync();
         var rows = await query.OrderByDescending(x => x.Id)
             .Skip((page - 1) * pageSize).Take(pageSize)
             .Select(r => new
             {
-                r.Id, r.No, r.TemplateId,
+                r.Id, r.No, r.TemplateId, r.TemplateVersionId, r.Status, r.DepartmentId,
                 TemplateName = _db.FormTemplates.Where(t => t.Id == r.TemplateId).Select(t => t.Name).FirstOrDefault(),
                 TemplateKey = _db.FormTemplates.Where(t => t.Id == r.TemplateId).Select(t => t.Key).FirstOrDefault(),
+                TemplateKind = _db.FormTemplates.Where(t => t.Id == r.TemplateId).Select(t => t.Kind).FirstOrDefault(),
                 r.DataJson, r.FilledByName, r.CreatedAt, r.UpdatedAt
             }).ToListAsync();
         return new { rows, total };
     }
 
-    /// <summary>取某编号前缀下的下一个序号：现有最大序号 + 1（编号补零定宽，字符串最大值即数值最大值）。不能用总数+1：删除留下的缺口会让总数小于最大序号，生成重复编号。</summary>
+    /// <summary>记录详情（含快照，供查看/再次编辑/打印）；越权或不存在返回 null（404）。</summary>
+    public async Task<object?> RecordDetailAsync(int id)
+    {
+        var rec = await VisibleRecordAsync(id);
+        if (rec == null) return null;
+        var tpl = await _db.FormTemplates.FindAsync(rec.TemplateId);
+        return new
+        {
+            rec.Id, rec.No, rec.TemplateId, rec.TemplateVersionId, rec.Status, rec.DepartmentId,
+            TemplateName = tpl?.Name, TemplateKey = tpl?.Key, TemplateKind = tpl?.Kind,
+            SchemaJson = tpl?.SchemaJson,
+            FieldsJson = rec.FieldsSnapshotJson, PreviewHtml = rec.PreviewSnapshotHtml,
+            rec.DataJson, rec.FilledByName, rec.CreatedAt, rec.UpdatedAt
+        };
+    }
+
+    private async Task<FormRecord?> VisibleRecordAsync(int id)
+    {
+        var rec = await _db.FormRecords.FindAsync(id);
+        if (rec == null) return null;
+        var scope = await _scope.CurrentAsync();
+        return scope.CanSee(rec.DepartmentId) ? rec : null;
+    }
+
     private async Task<int> NextRecordSeqAsync(string prefix)
     {
         var maxNo = await _db.FormRecords.Where(x => x.No.StartsWith(prefix))
@@ -48,19 +254,43 @@ public class FormService
         return maxNo != null && int.TryParse(maxNo.AsSpan(prefix.Length), out var n) ? n + 1 : 1;
     }
 
-    /// <summary>新建记录：模板不存在时返回错误信息；成功返回生成的记录（含编号）。</summary>
+    private static List<FieldCfg> ParseFields(string? json)
+    {
+        try { return JsonSerializer.Deserialize<List<FieldCfg>>(json ?? "[]", JsonOpts) ?? new(); }
+        catch { return new(); }
+    }
+
+    private static string DataValue(Dictionary<string, JsonElement> data, string key) =>
+        data.TryGetValue(key, out var v)
+            ? v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : v.ToString()
+            : "";
+
+    /// <summary>新建记录：模板不存在/停用、无部门账号（非全部范围）返回错误；成功返回记录（含编号）。</summary>
     public async Task<(FormRecord? Rec, string? Error)> CreateAsync(RecordReq req, int? userId)
     {
         var tpl = await _db.FormTemplates.FindAsync(req.TemplateId);
         if (tpl == null) return (null, "模板不存在");
+        if (!tpl.IsActive) return (null, "该模板已停用，不能再填写");
+        var scope = await _scope.CurrentAsync();
+        if (scope.NoDepartment) return (null, "账号未关联部门，暂不能填写，请联系管理员在成员管理中挂部门");
+        var deptId = userId is int uid ? await _scope.PrimaryDepartmentOfUserAsync(uid) : null;
+        var user = userId is int u2 ? await _db.Users.FindAsync(u2) : null;
+
+        string? filledBy = user?.DisplayName;
+        if (tpl.Kind != "docx")
+        {
+            var byKey = ReadByKey(tpl.SchemaJson);
+            if (byKey != null && req.Data.TryGetValue(byKey, out var v) && v.ValueKind == JsonValueKind.String)
+                filledBy = v.GetString();
+        }
+
+        FormTemplateVersion? ver = null;
+        if (tpl.Kind == "docx" && tpl.CurrentVersionId is int vid)
+            ver = await _db.FormTemplateVersions.FindAsync(vid);
+
         var year = DateTime.Now.Year;
         var prefix = $"{tpl.Code}-{year}-";
-        var byKey = ReadByKey(tpl.SchemaJson);
-        string? filledBy = null;
-        if (byKey != null && req.Data.TryGetValue(byKey, out var v) && v.ValueKind == JsonValueKind.String)
-            filledBy = v.GetString();
         FormRecord rec = null!;
-        // 取号口径与 ProjectService 一致（最大序号+1）；落库失败时重新取号重试，最多 5 次
         for (var attempt = 0; ; attempt++)
         {
             rec = new FormRecord
@@ -69,31 +299,30 @@ public class FormService
                 No = prefix + (await NextRecordSeqAsync(prefix)).ToString("D3"),
                 DataJson = JsonSerializer.Serialize(req.Data),
                 FilledByName = filledBy,
-                CreatedByUserId = userId
+                CreatedByUserId = userId,
+                DepartmentId = deptId,
+                Status = req.Status == "草稿" ? "草稿" : "已保存",
+                TemplateVersionId = ver?.Id,
+                FieldsSnapshotJson = ver?.FieldsJson,
+                PreviewSnapshotHtml = ver?.PreviewHtml
             };
             _db.FormRecords.Add(rec);
-            try
-            {
-                await _db.SaveChangesAsync();
-                break;
-            }
-            catch (DbUpdateException) when (attempt < 4)
-            {
-                _db.Entry(rec).State = EntityState.Detached;
-            }
+            try { await _db.SaveChangesAsync(); break; }
+            catch (DbUpdateException) when (attempt < 4) { _db.Entry(rec).State = EntityState.Detached; }
         }
         return (rec, null);
     }
 
-    /// <summary>更新记录：不存在返回 null。</summary>
+    /// <summary>更新记录（再次编辑）：不存在/越权返回 null。快照与归属部门不随编辑变化。</summary>
     public async Task<FormRecord?> UpdateAsync(int id, RecordUpdateReq req)
     {
-        var rec = await _db.FormRecords.FindAsync(id);
+        var rec = await VisibleRecordAsync(id);
         if (rec == null) return null;
         rec.DataJson = JsonSerializer.Serialize(req.Data);
         rec.UpdatedAt = DateTime.Now;
+        if (req.Status != null) rec.Status = req.Status == "草稿" ? "草稿" : "已保存";
         var tpl = await _db.FormTemplates.FindAsync(rec.TemplateId);
-        if (tpl != null)
+        if (tpl != null && tpl.Kind != "docx")
         {
             var byKey = ReadByKey(tpl.SchemaJson);
             if (byKey != null && req.Data.TryGetValue(byKey, out var v) && v.ValueKind == JsonValueKind.String)
@@ -103,14 +332,44 @@ public class FormService
         return rec;
     }
 
-    /// <summary>删除记录：不存在返回 null。</summary>
     public async Task<FormRecord?> DeleteAsync(int id)
     {
-        var rec = await _db.FormRecords.FindAsync(id);
+        var rec = await VisibleRecordAsync(id);
         if (rec == null) return null;
         _db.FormRecords.Remove(rec);
         await _db.SaveChangesAsync();
         return rec;
+    }
+
+    /// <summary>下载填充后的 docx：用记录绑定的模板版本文件替换占位符，版式与原模板一致。</summary>
+    public async Task<(byte[]? Bytes, string? FileName, string? Error)> DownloadDocxAsync(int id)
+    {
+        var rec = await VisibleRecordAsync(id);
+        if (rec == null) return (null, null, "记录不存在");
+        if (rec.TemplateVersionId is not int vid) return (null, null, "该记录不是 Word 模板填写的");
+        var ver = await _db.FormTemplateVersions.FindAsync(vid);
+        if (ver == null || !File.Exists(ver.StoredPath)) return (null, null, "模板文件已丢失，无法下载");
+        var tpl = await _db.FormTemplates.FindAsync(rec.TemplateId);
+        var data = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(rec.DataJson) ?? new();
+        var values = data.Keys.ToDictionary(k => k, k => DataValue(data, k));
+        var bytes = DocxTemplate.Fill(await File.ReadAllBytesAsync(ver.StoredPath), values);
+        return (bytes, $"{rec.No}-{tpl?.Name ?? "流程表单"}.docx", null);
+    }
+
+    /// <summary>当前用户自动带入信息（姓名/部门/日期），填写页预填用。</summary>
+    public async Task<object> FillContextAsync(int userId)
+    {
+        var user = await _db.Users.FindAsync(userId);
+        var deptId = await _scope.PrimaryDepartmentOfUserAsync(userId);
+        var deptName = deptId is int d
+            ? await _db.Departments.Where(x => x.Id == d).Select(x => x.Name).FirstOrDefaultAsync()
+            : null;
+        return new
+        {
+            userName = user?.DisplayName ?? "",
+            department = deptName ?? "",
+            today = DateTime.Now.ToString("yyyy-MM-dd")
+        };
     }
 
     private static string? ReadByKey(string schemaJson)

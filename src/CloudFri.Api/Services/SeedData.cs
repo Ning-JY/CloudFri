@@ -110,6 +110,54 @@ public static class SeedData
                 });
         }
 
+
+        // 用印申请表 Word 模板试点（幂等：已存在不覆盖管理员改动）。
+        // 样表已填内容已替换为 {{字段}} 占位符，意见栏保留空白签名区；申请部门/经办人拆两字段自动带入。
+        if (!await db.FormTemplates.AnyAsync(x => x.Key == "yongyin"))
+        {
+            var srcPath = Path.Combine(AppContext.BaseDirectory, "Templates", "yongyin-template.docx");
+            if (File.Exists(srcPath))
+            {
+                var bytes = await File.ReadAllBytesAsync(srcPath);
+                var tpl = new FormTemplate
+                {
+                    Key = "yongyin", Name = "用印申请表", Code = "YY", Kind = "docx", SchemaJson = "{}",
+                    Desc = "Word 模板：在线填写、预览打印，意见栏打印后手签。模板改版在流程页模板管理里重新上传。",
+                    Sort = 0
+                };
+                db.FormTemplates.Add(tpl);
+                await db.SaveChangesAsync();
+                var storageRoot = Path.GetFullPath(cfg["Storage:Root"] ?? "storage");
+                var dir = Path.Combine(storageRoot, "form-templates");
+                Directory.CreateDirectory(dir);
+                var stored = Path.Combine(dir, Guid.NewGuid().ToString("N") + ".docx");
+                await File.WriteAllBytesAsync(stored, bytes);
+                var fields = new[]
+                {
+                    new FormService.FieldCfg("用印事由", "textarea", true),
+                    new FormService.FieldCfg("印章类别", "select", true,
+                        new List<string> { "公司公章", "合同专用章", "财务专用章", "法人章" }),
+                    new FormService.FieldCfg("用印文件份数", "number", true),
+                    new FormService.FieldCfg("申请部门", "text", false, null, null, "department"),
+                    new FormService.FieldCfg("经办人", "text", false, null, null, "user"),
+                    new FormService.FieldCfg("文件报送单位", "text", true),
+                    new FormService.FieldCfg("文件主要内容", "textarea", true)
+                };
+                var ver = new FormTemplateVersion
+                {
+                    TemplateId = tpl.Id, Version = 1, StoredPath = stored,
+                    OriginalFileName = "用印申请表.docx",
+                    FieldsJson = System.Text.Json.JsonSerializer.Serialize(fields,
+                        new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }),
+                    PreviewHtml = DocxTemplate.PreviewHtml(bytes)
+                };
+                db.FormTemplateVersions.Add(ver);
+                await db.SaveChangesAsync();
+                tpl.CurrentVersionId = ver.Id;
+                await db.SaveChangesAsync();
+            }
+        }
+
         await db.SaveChangesAsync();
 
         await EnsureDepartmentsAndRolesAsync(db);
@@ -185,6 +233,18 @@ public static class SeedData
             if (sysAdmin != null)
             {
                 db.RolePermissions.Add(new RolePermission { RoleId = sysAdmin.Id, Permission = "menu:manage" });
+                await db.SaveChangesAsync();
+            }
+        }
+
+        // form:template 为 Word 模板管理新增权限码：尚无非超级角色拥有时补给系统管理员
+        var superRoleId = await db.Roles.Where(x => x.Code == "super_admin").Select(x => x.Id).FirstOrDefaultAsync();
+        if (!await db.RolePermissions.AnyAsync(x => x.Permission == "form:template" && x.RoleId != superRoleId))
+        {
+            var sysAdmin2 = await db.Roles.FirstOrDefaultAsync(x => x.Code == "sys_admin");
+            if (sysAdmin2 != null && !await db.RolePermissions.AnyAsync(x => x.RoleId == sysAdmin2.Id && x.Permission == "form:template"))
+            {
+                db.RolePermissions.Add(new RolePermission { RoleId = sysAdmin2.Id, Permission = "form:template" });
                 await db.SaveChangesAsync();
             }
         }

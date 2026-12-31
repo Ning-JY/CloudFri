@@ -23,6 +23,7 @@ public class AppDbContext : DbContext
     public DbSet<GcfxParse> GcfxParses => Set<GcfxParse>();
     public DbSet<FormTemplate> FormTemplates => Set<FormTemplate>();
     public DbSet<FormRecord> FormRecords => Set<FormRecord>();
+    public DbSet<FormTemplateVersion> FormTemplateVersions => Set<FormTemplateVersion>();
     public DbSet<LibraryDoc> LibraryDocs => Set<LibraryDoc>();
     public DbSet<DictItem> DictItems => Set<DictItem>();
     public DbSet<Department> Departments => Set<Department>();
@@ -41,6 +42,7 @@ public class AppDbContext : DbContext
         b.Entity<Project>().HasIndex(x => x.Code).IsUnique();
         b.Entity<Contract>().HasIndex(x => x.No).IsUnique();
         b.Entity<FormTemplate>().HasIndex(x => x.Key).IsUnique();
+        b.Entity<FormTemplateVersion>().HasIndex(x => new { x.TemplateId, x.Version }).IsUnique();
         b.Entity<ProjectContract>().HasIndex(x => new { x.ProjectId, x.ContractId }).IsUnique();
         b.Entity<ProjectMember>().HasIndex(x => new { x.ProjectId, x.MemberId }).IsUnique();
         b.Entity<Department>().HasIndex(x => x.Name).IsUnique();
