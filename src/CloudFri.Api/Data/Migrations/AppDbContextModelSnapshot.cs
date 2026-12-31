@@ -317,6 +317,9 @@ namespace CloudFri.Api.Data.Migrations
                     b.Property<int?>("DepartmentId")
                         .HasColumnType("int");
 
+                    b.Property<string>("DesignSnapshotJson")
+                        .HasColumnType("longtext");
+
                     b.Property<string>("FieldsSnapshotJson")
                         .HasColumnType("longtext");
 
@@ -409,6 +412,9 @@ namespace CloudFri.Api.Data.Migrations
 
                     b.Property<int?>("CreatedByUserId")
                         .HasColumnType("int");
+
+                    b.Property<string>("DesignJson")
+                        .HasColumnType("longtext");
 
                     b.Property<string>("FieldsJson")
                         .IsRequired()

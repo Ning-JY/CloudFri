@@ -21,6 +21,8 @@ public class FormService
     public record FieldCfg(string Name, string Type = "text", bool Required = false,
         List<string>? Options = null, string? Default = null, string? Auto = null);
     public record TemplateMetaReq(string Name, string? Code, string? Desc, int? Sort, List<FieldCfg>? Fields);
+    public record DesignTemplateReq(int? TemplateId, string? Name, string? Code, string? Desc,
+        string DesignJson, List<FieldCfg>? Fields);
 
     private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
@@ -40,7 +42,7 @@ public class FormService
             {
                 t.Id, t.Key, t.Name, t.Code, t.Desc, t.SchemaJson, t.Kind, t.IsActive, t.Sort,
                 Version = v?.Version, VersionId = v?.Id,
-                FieldsJson = v?.FieldsJson, PreviewHtml = v?.PreviewHtml,
+                FieldsJson = v?.FieldsJson, PreviewHtml = v?.PreviewHtml, DesignJson = v?.DesignJson,
                 OriginalFileName = v?.OriginalFileName
             };
         }).ToList();
@@ -128,7 +130,7 @@ public class FormService
         if (!string.IsNullOrWhiteSpace(req.Code)) tpl.Code = req.Code.Trim().ToUpperInvariant();
         tpl.Desc = req.Desc;
         if (req.Sort is int s) tpl.Sort = s;
-        if (req.Fields != null && tpl.Kind == "docx" && tpl.CurrentVersionId is int vid)
+        if (req.Fields != null && tpl.Kind is "docx" or "design" && tpl.CurrentVersionId is int vid)
         {
             var ver = await _db.FormTemplateVersions.FindAsync(vid);
             if (ver != null)
@@ -148,6 +150,116 @@ public class FormService
         return null;
     }
 
+    private static List<FieldCfg> NormalizeFields(List<FieldCfg>? fields, List<string> fieldNames,
+        List<FieldCfg>? prev = null)
+    {
+        var validTypes = new[] { "text", "textarea", "date", "number", "select" };
+        var validAuto = new[] { "user", "department", "today" };
+        var given = (fields ?? new()).GroupBy(f => f.Name).ToDictionary(g => g.Key, g => g.First());
+        return fieldNames.Select(n =>
+        {
+            var f = given.TryGetValue(n, out var g) ? g
+                : prev?.FirstOrDefault(x => x.Name == n) ?? new FieldCfg(n);
+            return f with
+            {
+                Type = validTypes.Contains(f.Type) ? f.Type : "text",
+                Auto = f.Auto != null && validAuto.Contains(f.Auto) ? f.Auto : null,
+                Options = f.Type == "select"
+                    ? (f.Options ?? new()).Where(o => !string.IsNullOrWhiteSpace(o)).ToList() : null
+            };
+        }).ToList();
+    }
+
+    /// <summary>在线设计新建模板（templateId 为空）或给现有 design 模板发布新版本。返回 (模板Id, 错误)。</summary>
+    public async Task<(int? Id, string? Error)> SaveDesignTemplateAsync(DesignTemplateReq req, int userId)
+    {
+        var fieldNames = FormDesign.ExtractFields(req.DesignJson);
+        if (fieldNames == null) return (null, "设计结构不合法或没有表格行");
+        if (fieldNames.Count == 0) return (null, "设计里没有字段单元格，请至少放一个字段");
+        FormTemplate tpl;
+        List<FieldCfg> prevFields = new();
+        if (req.TemplateId is int tid)
+        {
+            var found = await _db.FormTemplates.FindAsync(tid);
+            if (found == null) return (null, "模板不存在");
+            if (found.Kind != "design") return (null, "该模板不是在线设计版，不能用设计器改版");
+            tpl = found;
+            if (!string.IsNullOrWhiteSpace(req.Name)) tpl.Name = req.Name.Trim();
+            if (!string.IsNullOrWhiteSpace(req.Code)) tpl.Code = req.Code.Trim().ToUpperInvariant();
+            if (req.Desc != null) tpl.Desc = req.Desc;
+            if (tpl.CurrentVersionId is int prevId)
+            {
+                var prev = await _db.FormTemplateVersions.FindAsync(prevId);
+                if (prev != null) prevFields = ParseFields(prev.FieldsJson);
+            }
+        }
+        else
+        {
+            if (string.IsNullOrWhiteSpace(req.Name)) return (null, "请填写模板名称");
+            tpl = new FormTemplate
+            {
+                Key = "design-" + Guid.NewGuid().ToString("N")[..8],
+                Name = req.Name.Trim(),
+                Code = string.IsNullOrWhiteSpace(req.Code) ? "LC" : req.Code.Trim().ToUpperInvariant(),
+                Desc = req.Desc, Kind = "design", SchemaJson = "{}",
+                Sort = (await _db.FormTemplates.MaxAsync(x => (int?)x.Sort) ?? 0) + 1
+            };
+            _db.FormTemplates.Add(tpl);
+            await _db.SaveChangesAsync();
+        }
+        var fields = NormalizeFields(req.Fields, fieldNames, prevFields);
+        var versionNo = (await _db.FormTemplateVersions.Where(v => v.TemplateId == tpl.Id)
+            .MaxAsync(v => (int?)v.Version) ?? 0) + 1;
+        var ver = new FormTemplateVersion
+        {
+            TemplateId = tpl.Id, Version = versionNo, StoredPath = "", PreviewHtml = "",
+            FieldsJson = JsonSerializer.Serialize(fields, JsonOpts),
+            DesignJson = req.DesignJson, CreatedByUserId = userId
+        };
+        _db.FormTemplateVersions.Add(ver);
+        await _db.SaveChangesAsync();
+        tpl.CurrentVersionId = ver.Id;
+        tpl.IsActive = true;
+        await _db.SaveChangesAsync();
+        return (tpl.Id, null);
+    }
+
+    /// <summary>把 Word 模板复制为在线设计版（解析表格结构转设计，字段配置沿用），原模板不动。</summary>
+    public async Task<(int? Id, string? Error)> CopyAsDesignAsync(int id, int userId)
+    {
+        var src = await _db.FormTemplates.FindAsync(id);
+        if (src == null) return (null, "模板不存在");
+        if (src.Kind != "docx" || src.CurrentVersionId is not int vid)
+            return (null, "只有 Word 模板可以复制为在线设计版");
+        var sv = await _db.FormTemplateVersions.FindAsync(vid);
+        if (sv == null || !File.Exists(sv.StoredPath)) return (null, "模板文件已丢失");
+        string designJson;
+        try { designJson = FormDesign.FromDocx(await File.ReadAllBytesAsync(sv.StoredPath)); }
+        catch { return (null, "无法解析该 Word 模板的表格结构"); }
+        var fieldNames = FormDesign.ExtractFields(designJson) ?? new List<string>();
+        var fields = NormalizeFields(null, fieldNames, ParseFields(sv.FieldsJson));
+        var tpl = new FormTemplate
+        {
+            Key = "design-" + Guid.NewGuid().ToString("N")[..8],
+            Name = src.Name + "（在线设计版）", Code = src.Code, Desc = src.Desc,
+            SchemaJson = "{}", Kind = "design",
+            Sort = (await _db.FormTemplates.MaxAsync(x => (int?)x.Sort) ?? 0) + 1
+        };
+        _db.FormTemplates.Add(tpl);
+        await _db.SaveChangesAsync();
+        var ver = new FormTemplateVersion
+        {
+            TemplateId = tpl.Id, Version = 1, StoredPath = "", PreviewHtml = "",
+            FieldsJson = JsonSerializer.Serialize(fields, JsonOpts),
+            DesignJson = designJson, CreatedByUserId = userId
+        };
+        _db.FormTemplateVersions.Add(ver);
+        await _db.SaveChangesAsync();
+        tpl.CurrentVersionId = ver.Id;
+        await _db.SaveChangesAsync();
+        return (tpl.Id, null);
+    }
+
     public async Task<bool> SetTemplateActiveAsync(int id, bool active)
     {
         var tpl = await _db.FormTemplates.FindAsync(id);
@@ -164,13 +276,29 @@ public class FormService
         if (src == null) return null;
         var tpl = new FormTemplate
         {
-            Key = (src.Kind == "docx" ? "docx-" : "copy-") + Guid.NewGuid().ToString("N")[..8],
+            Key = (src.Kind == "docx" ? "docx-" : src.Kind == "design" ? "design-" : "copy-") + Guid.NewGuid().ToString("N")[..8],
             Name = src.Name + "（副本）", Code = src.Code, Desc = src.Desc,
             SchemaJson = src.SchemaJson, Kind = src.Kind,
             Sort = (await _db.FormTemplates.MaxAsync(x => (int?)x.Sort) ?? 0) + 1
         };
         _db.FormTemplates.Add(tpl);
         await _db.SaveChangesAsync();
+        if (src.Kind == "design" && src.CurrentVersionId is int dvid)
+        {
+            var sv = await _db.FormTemplateVersions.FindAsync(dvid);
+            if (sv != null)
+            {
+                var ver = new FormTemplateVersion
+                {
+                    TemplateId = tpl.Id, Version = 1, StoredPath = "", FieldsJson = sv.FieldsJson,
+                    PreviewHtml = "", DesignJson = sv.DesignJson, CreatedByUserId = userId
+                };
+                _db.FormTemplateVersions.Add(ver);
+                await _db.SaveChangesAsync();
+                tpl.CurrentVersionId = ver.Id;
+                await _db.SaveChangesAsync();
+            }
+        }
         if (src.Kind == "docx" && src.CurrentVersionId is int vid)
         {
             var sv = await _db.FormTemplateVersions.FindAsync(vid);
@@ -234,7 +362,7 @@ public class FormService
             rec.Id, rec.No, rec.TemplateId, rec.TemplateVersionId, rec.Status, rec.DepartmentId,
             TemplateName = tpl?.Name, TemplateKey = tpl?.Key, TemplateKind = tpl?.Kind,
             SchemaJson = tpl?.SchemaJson,
-            FieldsJson = rec.FieldsSnapshotJson, PreviewHtml = rec.PreviewSnapshotHtml,
+            FieldsJson = rec.FieldsSnapshotJson, PreviewHtml = rec.PreviewSnapshotHtml, DesignJson = rec.DesignSnapshotJson,
             rec.DataJson, rec.FilledByName, rec.CreatedAt, rec.UpdatedAt
         };
     }
@@ -285,7 +413,7 @@ public class FormService
         }
 
         FormTemplateVersion? ver = null;
-        if (tpl.Kind == "docx" && tpl.CurrentVersionId is int vid)
+        if (tpl.Kind is "docx" or "design" && tpl.CurrentVersionId is int vid)
             ver = await _db.FormTemplateVersions.FindAsync(vid);
 
         var year = DateTime.Now.Year;
@@ -304,7 +432,8 @@ public class FormService
                 Status = req.Status == "草稿" ? "草稿" : "已保存",
                 TemplateVersionId = ver?.Id,
                 FieldsSnapshotJson = ver?.FieldsJson,
-                PreviewSnapshotHtml = ver?.PreviewHtml
+                PreviewSnapshotHtml = ver?.PreviewHtml,
+                DesignSnapshotJson = ver?.DesignJson
             };
             _db.FormRecords.Add(rec);
             try { await _db.SaveChangesAsync(); break; }
@@ -346,12 +475,16 @@ public class FormService
     {
         var rec = await VisibleRecordAsync(id);
         if (rec == null) return (null, null, "记录不存在");
-        if (rec.TemplateVersionId is not int vid) return (null, null, "该记录不是 Word 模板填写的");
-        var ver = await _db.FormTemplateVersions.FindAsync(vid);
-        if (ver == null || !File.Exists(ver.StoredPath)) return (null, null, "模板文件已丢失，无法下载");
         var tpl = await _db.FormTemplates.FindAsync(rec.TemplateId);
         var data = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(rec.DataJson) ?? new();
         var values = data.Keys.ToDictionary(k => k, k => DataValue(data, k));
+        // 在线设计版：按记录的设计快照生成 docx，版式与设计一致
+        if (!string.IsNullOrWhiteSpace(rec.DesignSnapshotJson))
+            return (FormDesign.GenerateDocx(rec.DesignSnapshotJson, values),
+                $"{rec.No}-{tpl?.Name ?? "流程表单"}.docx", null);
+        if (rec.TemplateVersionId is not int vid) return (null, null, "该记录不是 Word 模板填写的");
+        var ver = await _db.FormTemplateVersions.FindAsync(vid);
+        if (ver == null || !File.Exists(ver.StoredPath)) return (null, null, "模板文件已丢失，无法下载");
         var bytes = DocxTemplate.Fill(await File.ReadAllBytesAsync(ver.StoredPath), values);
         return (bytes, $"{rec.No}-{tpl?.Name ?? "流程表单"}.docx", null);
     }

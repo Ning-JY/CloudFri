@@ -5,6 +5,9 @@ import api, { errMsg } from '../api'
 import { iconBtn } from '../utils'
 import { useAuthStore } from '../stores/auth'
 import Pager from '../components/Pager.vue'
+import FormDesignPaper from '../components/FormDesignPaper.vue'
+import FormDesigner from '../components/FormDesigner.vue'
+import { parseDesign, designHtml } from '../components/formDesign'
 import { usePager } from '../composables/usePager'
 
 const message = useMessage()
@@ -70,7 +73,7 @@ async function openFill(t, record = null, prefill = null) {
   else if (prefill) formData.value = { ...prefill }
   else {
     formData.value = {}
-    if (t.kind === 'docx') {
+    if (t.kind === 'docx' || t.kind === 'design') {
       const ctx = await ensureCtx()
       for (const f of fieldsOf(t)) {
         if (f.auto === 'user') formData.value[f.name] = ctx.userName || ''
@@ -91,7 +94,7 @@ async function recordTpl(r) {
   return {
     detail: data,
     tpl: { ...t, id: data.templateId, name: data.templateName, kind: data.templateKind,
-      schemaJson: data.schemaJson, fieldsJson: data.fieldsJson, previewHtml: data.previewHtml }
+      schemaJson: data.schemaJson, fieldsJson: data.fieldsJson, previewHtml: data.previewHtml, designJson: data.designJson }
   }
 }
 async function openView(r) {
@@ -113,7 +116,7 @@ async function copyOf(r) {
 }
 
 function validate() {
-  if (curTpl.value?.kind !== 'docx') return true
+  if (!['docx','design'].includes(curTpl.value?.kind)) return true
   for (const f of fieldsOf(curTpl.value)) {
     if (f.required && !String(formData.value[f.name] ?? '').trim()) {
       message.warning(`请填写「${f.name}」`)
@@ -169,16 +172,19 @@ function formalHTML(t, data) {
   rows += (sc.opinions || []).map(o => `<tr><td class="lb">${esc(o)}</td><td colspan="3" class="opinion"><div class="signline">签字：　　　　　　日期：　　　　　</div></td></tr>`).join('')
   return `<h2>宜宾规划设计咨询集团有限公司</h2><h4>${esc(t.name)}</h4><table class="ftab">${rows}</table>`
 }
+const curDesign = computed(() => curTpl.value?.kind === 'design' ? parseDesign(curTpl.value.designJson) : null)
 const paperHtml = computed(() => curTpl.value?.kind === 'docx'
   ? previewHtml.value
-  : (curTpl.value ? formalHTML(curTpl.value, formData.value) : ''))
+  : curTpl.value?.kind === 'design'
+    ? designHtml(curDesign.value, formData.value, { forPrint: true })
+    : (curTpl.value ? formalHTML(curTpl.value, formData.value) : ''))
 
 const PRINT_CSS = `@page{size:A4;margin:18mm 16mm}body{font-family:"Microsoft YaHei","PingFang SC",sans-serif;color:#222;font-size:14px;line-height:1.7}
 h2{text-align:center;font-size:20px;margin:0 0 4px}h4{text-align:center;font-size:16px;margin:0 0 16px}p{margin:4px 0}
 table.dtab,.ftab{width:100%;border-collapse:collapse;font-size:14px;table-layout:fixed}
 table.dtab td,.ftab td{border:1px solid #666;padding:9px 12px;vertical-align:top;line-height:1.7;word-break:break-all}
 .ftab td.lb{width:120px;background:#f2f2f2;font-weight:600}.signline{margin-top:44px;text-align:right;color:#999;font-size:12px}
-.ffe{color:#bbb}`
+.ffe{color:#bbb}.ffv{color:#222}`
 
 function printHtml(title, html) {
   const w = window.open('', '_blank')
@@ -189,7 +195,9 @@ function printHtml(title, html) {
 async function printRecord(r) {
   const { detail, tpl } = await recordTpl(r)
   const data = JSON.parse(detail.dataJson)
-  if (tpl.kind === 'docx') {
+  if (tpl.kind === 'design') {
+    printHtml(tpl.name, designHtml(parseDesign(tpl.designJson), data, { forPrint: true }))
+  } else if (tpl.kind === 'docx') {
     const html = (tpl.previewHtml || '').replace(/<span class="ff" data-f="([^"]*)">\{\{[^}]*\}\}<\/span>/g,
       (m, name) => esc(data[name] ?? '').replace(/\n/g, '<br>'))
     printHtml(tpl.name, html)
@@ -197,7 +205,7 @@ async function printRecord(r) {
 }
 
 async function downloadWord(r) {
-  if (r.templateKind === 'docx') {
+  if (r.templateKind === 'docx' || r.templateKind === 'design') {
     try {
       const { data } = await api.get(`/forms/records/${r.id}/download`, { responseType: 'blob' })
       const a = document.createElement('a')
@@ -316,6 +324,19 @@ async function copyTpl(t) {
   message.success('已复制')
   await loadAllTemplates(); load()
 }
+const showDesigner = ref(false)
+const designerTpl = ref(null)
+function openDesigner(t = null) { designerTpl.value = t; showDesigner.value = true }
+async function onDesignerSaved() { await loadAllTemplates(); load() }
+async function copyAsDesign(t) {
+  try {
+    await api.post(`/forms/templates/${t.id}/copy-as-design`)
+    message.success('已复制为在线设计版，可点「设计」调整版式')
+    await loadAllTemplates(); load()
+  } catch (e) { message.error(errMsg(e)) }
+}
+const kindTag = (t) => t.kind === 'docx' ? 'Word上传 v' + t.version
+  : t.kind === 'design' ? '在线设计 v' + t.version : '内置'
 const TYPE_OPTS = [
   { label: '文本', value: 'text' }, { label: '多行文本', value: 'textarea' },
   { label: '日期', value: 'date' }, { label: '数字', value: 'number' }, { label: '下拉选项', value: 'select' }
@@ -336,7 +357,7 @@ const AUTO_OPTS = [
       <div class="tpl-grid">
         <button v-for="t in templates" :key="t.id" class="tpl-card" @click="openFill(t)">
           <b>{{ t.name }}
-            <n-tag v-if="t.kind === 'docx'" size="tiny" type="info" :bordered="false" style="margin-left:6px">Word v{{ t.version }}</n-tag>
+            <n-tag size="tiny" :type="t.kind === 'design' ? 'success' : t.kind === 'docx' ? 'info' : 'default'" :bordered="false" style="margin-left:6px">{{ kindTag(t) }}</n-tag>
           </b>
           <p>{{ t.desc }}</p>
           <n-button size="small" type="primary" @click.stop="openFill(t)">开始填写</n-button>
@@ -360,8 +381,8 @@ const AUTO_OPTS = [
     <!-- 填写 / 查看 -->
     <n-modal :mask-closable="false" v-model:show="showForm" preset="card"
       :title="curTpl ? curTpl.name + (mode === 'view' ? ' · 查看' : curRecord ? ' · 编辑' : ' · 填写') : '表单'"
-      :style="curTpl?.kind === 'docx' ? 'width:1180px;max-width:96vw;border-radius:16px' : 'width:680px;border-radius:16px'">
-      <div v-if="curTpl?.kind === 'docx'" class="fill-split">
+      :style="['docx','design'].includes(curTpl?.kind) ? 'width:1180px;max-width:96vw;border-radius:16px' : 'width:680px;border-radius:16px'">
+      <div v-if="['docx','design'].includes(curTpl?.kind)" class="fill-split">
         <div v-if="mode === 'fill'" class="fill-form">
           <n-form label-placement="top">
             <n-form-item v-for="f in fieldsOf(curTpl)" :key="f.name" :label="f.name" :required="f.required">
@@ -376,8 +397,11 @@ const AUTO_OPTS = [
           </n-form>
         </div>
         <div class="fill-preview">
-          <div class="paper docx-paper" v-html="previewHtml"></div>
-          <div class="small faint" style="margin-top:8px">预览为近似版式，精确版式以下载的 Word 为准；PDF 用打印时另存为 PDF。</div>
+          <FormDesignPaper v-if="curTpl.kind === 'design'" :design="curDesign" :data="formData" />
+          <div v-else class="paper docx-paper" v-html="previewHtml"></div>
+          <div class="small faint" style="margin-top:8px">{{ curTpl.kind === 'design'
+            ? '在线设计版：预览即打印版式；PDF 用打印时另存为 PDF。'
+            : 'Word 版预览为近似版式，精确版式以下载的 Word 为准；PDF 用打印时另存为 PDF。' }}</div>
         </div>
       </div>
       <div v-else-if="mode === 'fill' && curTpl">
@@ -411,8 +435,9 @@ const AUTO_OPTS = [
     <!-- 模板管理 -->
     <n-modal :mask-closable="false" v-model:show="showTplMgr" preset="card" title="流程模板管理" style="width:980px;max-width:96vw;border-radius:16px">
       <div class="small faint" style="margin-bottom:12px">
-        上传 Word（.docx）模板：在 Word 里把要填写处写成 <b>&#123;&#123;字段名&#125;&#125;</b>，系统自动识别字段。
-        模板改版点「重新上传」发布新版本，不用重新部署，旧记录仍按旧版式。.doc 请先另存为 .docx。
+        两种方式共存：<b>Word 上传</b>（.docx 里写 <b>&#123;&#123;字段名&#125;&#125;</b> 占位）与
+        <b>在线设计</b>（系统里设计表格版式，所见即所得）。改版都发布新版本，不用重新部署，旧记录仍按旧版式。
+        Word 模板可「复制为在线设计」再调版式。.doc 请先另存为 .docx。
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:16px">
         <n-input v-model:value="tplForm.name" placeholder="新模板名称" style="width:180px" />
@@ -423,14 +448,17 @@ const AUTO_OPTS = [
           <input type="file" accept=".docx" hidden @change="pickFile($event, 'new')" />
         </label>
         <n-button type="primary" @click="doUploadNew">上传新建模板</n-button>
+        <n-button type="success" @click="openDesigner()">+ 在线设计新建</n-button>
       </div>
 
       <n-data-table :bordered="false" :pagination="false" :data="allTemplates" :columns="[
-        { title: '模板', key: 'name', render: (t) => h('span', null, [t.name, t.kind === 'docx' ? h(NTag, { size: 'tiny', type: 'info', bordered: false, style: 'margin-left:6px' }, () => 'Word v' + t.version) : h(NTag, { size: 'tiny', bordered: false, style: 'margin-left:6px' }, () => '内置')]) },
+        { title: '模板', key: 'name', render: (t) => h('span', null, [t.name, h(NTag, { size: 'tiny', type: t.kind === 'design' ? 'success' : t.kind === 'docx' ? 'info' : 'default', bordered: false, style: 'margin-left:6px' }, () => kindTag(t))]) },
         { title: '编号前缀', key: 'code', width: 90 },
         { title: '状态', key: 'isActive', width: 80, render: (t) => h(NTag, { size: 'small', type: t.isActive ? 'success' : 'default', bordered: false }, () => t.isActive ? '启用' : '已停用') },
-        { title: '操作', key: 'act', width: 340, render: (t) => h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' }, [
+        { title: '操作', key: 'act', width: 460, render: (t) => h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' }, [
             h(NButton, { size: 'small', onClick: () => startEditTpl(t) }, () => '配置'),
+            t.kind === 'design' ? h(NButton, { size: 'small', type: 'success', onClick: () => openDesigner(t) }, () => '设计') : null,
+            t.kind === 'docx' ? h(NButton, { size: 'small', onClick: () => copyAsDesign(t) }, () => '复制为在线设计') : null,
             t.kind === 'docx' ? h('label', { class: 'file-pick small' }, ['重新上传改版', h('input', { type: 'file', accept: '.docx', hidden: true, onChange: (e) => pickFile(e, t) })]) : null,
             h(NButton, { size: 'small', onClick: () => copyTpl(t) }, () => '复制'),
             h(NButton, { size: 'small', onClick: () => toggleTpl(t) }, () => t.isActive ? '停用' : '启用')
@@ -444,7 +472,7 @@ const AUTO_OPTS = [
           <n-input v-model:value="editingTpl.code" placeholder="编号前缀" style="width:120px" />
           <n-input v-model:value="editingTpl.desc" placeholder="说明" style="width:280px" />
         </div>
-        <div v-if="editingTpl.kind === 'docx'">
+        <div v-if="['docx','design'].includes(editingTpl.kind)">
           <div v-for="f in editFields" :key="f.name" class="field-cfg-row">
             <b style="width:150px">{{ f.name }}</b>
             <n-select v-model:value="f.type" :options="TYPE_OPTS" style="width:120px" />
@@ -461,6 +489,7 @@ const AUTO_OPTS = [
         </div>
       </div>
     </n-modal>
+    <FormDesigner v-model:show="showDesigner" :template="designerTpl" @saved="onDesignerSaved" />
   </div>
 </template>
 

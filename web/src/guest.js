@@ -20,8 +20,11 @@ const YONGYIN_PREVIEW = `<p style="text-align:center;font-size:18pt;font-weight:
    ['部门负责人意见：', ''], ['分管领导意见：', ''], ['总经理意见：', ''], ['董事长意见：', ''], ['印章保管员存档签字确认：', '']]
    .map(([a, b]) => `<tr><td>${a}</td><td>${b || '&nbsp;<br>&nbsp;'}</td></tr>`).join('') +
   `</table><p>备注：部门填写初审意见，领导签署审批意见。</p>`
-const FORM_TEMPLATES = [
+const YONGYIN_DESIGN = "{\"title\": \"\u5b9c\u5bbe\u89c4\u5212\u8bbe\u8ba1\u54a8\u8be2\u96c6\u56e2\u6709\u9650\u516c\u53f8\", \"subtitle\": \"\u7528\u5370\u7533\u8bf7\u8868\", \"titleSize\": 18, \"subtitleSize\": 16, \"fontSize\": 14, \"cellPadding\": 9, \"colWidths\": [22, 28, 22, 28], \"remark\": \"\u5907\u6ce8\uff1a\u90e8\u95e8\u586b\u5199\u521d\u5ba1\u610f\u89c1\uff0c\u9886\u5bfc\u7b7e\u7f72\u5ba1\u6279\u610f\u89c1\u3002\", \"rows\": [{\"height\": 52, \"cells\": [{\"kind\": \"label\", \"text\": \"\u7528\u5370\u4e8b\u7531\", \"colspan\": 1, \"rowspan\": 1, \"hidden\": false, \"align\": \"left\", \"bold\": true, \"bg\": \"#f2f6f3\"}, {\"kind\": \"field\", \"text\": \"\", \"field\": \"\u7528\u5370\u4e8b\u7531\", \"colspan\": 3, \"rowspan\": 1, \"hidden\": false, \"align\": \"left\", \"bold\": false}, {\"kind\": \"blank\", \"text\": \"\", \"colspan\": 1, \"rowspan\": 1, \"hidden\": true}, {\"kind\": \"blank\", \"text\": \"\", \"colspan\": 1, \"rowspan\": 1, \"hidden\": true}]}, {\"height\": 44, \"cells\": [{\"kind\": \"label\", \"text\": \"\u5370\u7ae0\u7c7b\u522b\", \"colspan\": 1, \"rowspan\": 1, \"hidden\": false, \"align\": \"left\", \"bold\": true, \"bg\": \"#f2f6f3\"}, {\"kind\": \"field\", \"text\": \"\", \"field\": \"\u5370\u7ae0\u7c7b\u522b\", \"colspan\": 1, \"rowspan\": 1, \"hidden\": false, \"align\": \"left\", \"bold\": false}, {\"kind\": \"label\", \"text\": \"\u7528\u5370\u6587\u4ef6\u4efd\u6570\", \"colspan\": 1, \"rowspan\": 1, \"hidden\": false, \"align\": \"left\", \"bold\": true, \"bg\": \"#f2f6f3\"}, {\"kind\": \"field\", \"text\": \"\", \"field\": \"\u7528\u5370\u6587\u4ef6\u4efd\u6570\", \"colspan\": 1, \"rowspan\": 1, \"hidden\": false, \"align\": \"left\", \"bold\": false}]}, {\"height\": 44, \"cells\": [{\"kind\": \"label\", \"text\": \"\u7533\u8bf7\u90e8\u95e8\", \"colspan\": 1, \"rowspan\": 1, \"hidden\": false, \"align\": \"left\", \"bold\": true, \"bg\": \"#f2f6f3\"}, {\"kind\": \"field\", \"text\": \"\", \"field\": \"\u7533\u8bf7\u90e8\u95e8\", \"colspan\": 1, \"rowspan\": 1, \"hidden\": false, \"align\": \"left\", \"bold\": false}, {\"kind\": \"label\", \"text\": \"\u7ecf\u529e\u4eba\", \"colspan\": 1, \"rowspan\": 1, \"hidden\": false, \"align\": \"left\", \"bold\": true, \"bg\": \"#f2f6f3\"}, {\"kind\": \"field\", \"text\": \"\", \"field\": \"\u7ecf\u529e\u4eba\", \"colspan\": 1, \"rowspan\": 1, \"hidden\": false, \"align\": \"left\", \"bold\": false}]}, {\"height\": 44, \"cells\": [{\"kind\": \"label\", \"text\": \"\u6587\u4ef6\u62a5\u9001\u5355\u4f4d\", \"colspan\": 1, \"rowspan\": 1, \"hidden\": false, \"align\": \"left\", \"bold\": true, \"bg\": \"#f2f6f3\"}, {\"kind\": \"field\", \"text\": \"\", \"field\": \"\u6587\u4ef6\u62a5\u9001\u5355\u4f4d\", \"colspan\": 3, \"rowspan\": 1, \"hidden\": false, \"align\": \"left\", \"bold\": false}, {\"kind\": \"blank\", \"text\": \"\", \"colspan\": 1, \"rowspan\": 1, \"hidden\": true}, {\"kind\": \"blank\", \"text\": \"\", \"colspan\": 1, \"rowspan\": 1, \"hidden\": true}]}, {\"height\": 76, \"cells\": [{\"kind\": \"label\", \"text\": \"\u6587\u4ef6\u4e3b\u8981\u5185\u5bb9\", \"colspan\": 1, \"rowspan\": 1, \"hidden\": false, \"align\": \"left\", \"bold\": true, \"bg\": \"#f2f6f3\"}, {\"kind\": \"field\", \"text\": \"\", \"field\": \"\u6587\u4ef6\u4e3b\u8981\u5185\u5bb9\", \"colspan\": 3, \"rowspan\": 1, \"hidden\": false, \"align\": \"left\", \"bold\": false}, {\"kind\": \"blank\", \"text\": \"\", \"colspan\": 1, \"rowspan\": 1, \"hidden\": true}, {\"kind\": \"blank\", \"text\": \"\", \"colspan\": 1, \"rowspan\": 1, \"hidden\": true}]}, {\"height\": 110, \"cells\": [{\"kind\": \"sign\", \"text\": \"\u90e8\u95e8\u8d1f\u8d23\u4eba\u610f\u89c1\uff1a\", \"colspan\": 2, \"rowspan\": 1, \"hidden\": false, \"align\": \"left\", \"bold\": false}, {\"kind\": \"blank\", \"text\": \"\", \"colspan\": 1, \"rowspan\": 1, \"hidden\": true}, {\"kind\": \"sign\", \"text\": \"\u5206\u7ba1\u9886\u5bfc\u610f\u89c1\uff1a\", \"colspan\": 2, \"rowspan\": 1, \"hidden\": false, \"align\": \"left\", \"bold\": false}, {\"kind\": \"blank\", \"text\": \"\", \"colspan\": 1, \"rowspan\": 1, \"hidden\": true}]}, {\"height\": 110, \"cells\": [{\"kind\": \"sign\", \"text\": \"\u603b\u7ecf\u7406\u610f\u89c1\uff1a\", \"colspan\": 2, \"rowspan\": 1, \"hidden\": false, \"align\": \"left\", \"bold\": false}, {\"kind\": \"blank\", \"text\": \"\", \"colspan\": 1, \"rowspan\": 1, \"hidden\": true}, {\"kind\": \"sign\", \"text\": \"\u8463\u4e8b\u957f\u610f\u89c1\uff1a\", \"colspan\": 2, \"rowspan\": 1, \"hidden\": false, \"align\": \"left\", \"bold\": false}, {\"kind\": \"blank\", \"text\": \"\", \"colspan\": 1, \"rowspan\": 1, \"hidden\": true}]}, {\"height\": 84, \"cells\": [{\"kind\": \"sign\", \"text\": \"\u5370\u7ae0\u4fdd\u7ba1\u5458\u5b58\u6863\u7b7e\u5b57\u786e\u8ba4\uff1a\", \"colspan\": 4, \"rowspan\": 1, \"hidden\": false, \"align\": \"left\", \"bold\": false}, {\"kind\": \"blank\", \"text\": \"\", \"colspan\": 1, \"rowspan\": 1, \"hidden\": true}, {\"kind\": \"blank\", \"text\": \"\", \"colspan\": 1, \"rowspan\": 1, \"hidden\": true}, {\"kind\": \"blank\", \"text\": \"\", \"colspan\": 1, \"rowspan\": 1, \"hidden\": true}]}]}"
+let formTemplates = null
+const FORM_TEMPLATES_SEED = [
   { id: 4, key: 'yongyin', name: '用印申请表', code: 'YY', desc: 'Word 模板：在线填写、预览打印，意见栏打印后手签。', kind: 'docx', version: 1, versionId: 1, isActive: true, schemaJson: '{}', fieldsJson: YONGYIN_FIELDS, previewHtml: YONGYIN_PREVIEW },
+  { id: 5, key: 'yongyin-design', name: '用印申请表（在线设计版）', code: 'YY', desc: '在线设计版：版式在系统里设计、所见即所得，意见栏打印后手签。', kind: 'design', version: 1, versionId: 2, isActive: true, schemaJson: '{}', fieldsJson: YONGYIN_FIELDS, previewHtml: '', designJson: YONGYIN_DESIGN },
   { id: 1, kind: 'schema', isActive: true, key: 'seal', name: '盖章申请表', code: 'YZ', desc: '对外报送、合同文件等用印申请，审批意见栏打印后手签。', schemaJson: '{"byKey":"applicant","fields":[{"k":"dept","lb":"申请部门","ph":"如：造价咨询一部"},{"k":"applicant","lb":"申请人","ph":"姓名"},{"k":"reason","lb":"用印事由","ph":"说明用印事由","w":2},{"k":"sealType","lb":"印章类别","type":"sel","opts":["公司公章","合同专用章","财务专用章","法人章"]},{"k":"copies","lb":"用印文件份数","ph":"如：3 份"},{"k":"docName","lb":"用印文件名称","ph":"文件名称","w":2},{"k":"sendTo","lb":"文件报送单位","ph":"报送单位"},{"k":"date","lb":"申请日期","type":"date"}],"opinions":["部门负责人意见","分管领导意见","总经理意见","印章保管员存档确认"]}' },
   { id: 2, kind: 'schema', isActive: true, key: 'expense', name: '费用报销单', code: 'BX', desc: '差旅、办公、招待等费用报销，含费用类别、票据张数与收款方式。', schemaJson: '{"byKey":"person","fields":[{"k":"person","lb":"报销人","ph":"姓名"},{"k":"dept","lb":"所属部门","ph":"如：造价咨询二部"},{"k":"reason","lb":"报销事由","ph":"说明报销事由","w":2},{"k":"cat","lb":"费用类别","type":"sel","opts":["差旅费","办公费","业务招待费","交通费","其他"]},{"k":"amount","lb":"报销金额（元）","ph":"0.00"},{"k":"bills","lb":"票据张数","ph":"如：5 张"},{"k":"payway","lb":"收款方式","type":"sel","opts":["银行转账","现金","冲抵借款"]},{"k":"date","lb":"报销日期","type":"date"}],"opinions":["部门负责人意见","财务审核意见","总经理意见"]}' },
   { id: 3, kind: 'schema', isActive: true, key: 'leave', name: '请假申请表', code: 'QJ', desc: '事假、病假、年休假、调休等请假申请。', schemaJson: '{"byKey":"name","fields":[{"k":"name","lb":"申请人","ph":"姓名"},{"k":"dept","lb":"所属部门","ph":"部门"},{"k":"kind","lb":"请假类别","type":"sel","opts":["事假","病假","年休假","调休","其他"]},{"k":"days","lb":"请假天数","ph":"如：2 天"},{"k":"range","lb":"请假时间","ph":"如：10月28日—10月29日","w":2},{"k":"reason","lb":"请假事由","ph":"说明事由","w":2},{"k":"date","lb":"申请日期","type":"date"}],"opinions":["部门负责人意见","分管领导意见"]}' }
@@ -33,8 +36,10 @@ const nowIso = () => new Date().toISOString()
 const today = () => new Date().toISOString().slice(0, 10)
 
 let db = null
+const FORM_TEMPLATES = () => formTemplates
 export function resetGuestDb() {
   seq = 1000
+  formTemplates = JSON.parse(JSON.stringify(FORM_TEMPLATES_SEED))
   db = {
     displayName: '访客',
     departments: [
@@ -753,7 +758,43 @@ export function guestAdapter(config) {
   }
 
   // ===== 流程模板 =====
-  if (path === '/forms/templates' && method === 'get') return J(FORM_TEMPLATES.filter(x => x.isActive))
+  if (path === '/forms/templates' && method === 'get') return J(formTemplates.filter(x => x.isActive))
+  if (path === '/forms/templates/all' && method === 'get') return J(formTemplates)
+  if (path === '/forms/templates/design' && method === 'post') {
+    if (body.templateId) {
+      const tpl = formTemplates.find(x => x.id === body.templateId); if (!tpl) return fail(config, 400, '模板不存在')
+      tpl.name = body.name || tpl.name; tpl.code = body.code || tpl.code; tpl.desc = body.desc
+      tpl.designJson = body.designJson; tpl.fieldsJson = JSON.stringify(body.fields || [])
+      tpl.version = (tpl.version || 1) + 1; tpl.versionId = nid(); tpl.isActive = true
+      return J({ id: tpl.id })
+    }
+    const tpl = { id: nid(), key: 'design-' + nid(), name: body.name, code: body.code || 'LC', desc: body.desc,
+      kind: 'design', version: 1, versionId: nid(), isActive: true, schemaJson: '{}',
+      fieldsJson: JSON.stringify(body.fields || []), previewHtml: '', designJson: body.designJson }
+    formTemplates.push(tpl); return J({ id: tpl.id })
+  }
+  if ((m = M(/^\/forms\/templates\/(\d+)\/copy-as-design$/)) && method === 'post') {
+    const src = formTemplates.find(x => x.id === +m[1]); if (!src) return fail(config, 400, '模板不存在')
+    const tpl = { ...JSON.parse(JSON.stringify(src)), id: nid(), key: 'design-' + nid(),
+      name: src.name + '（在线设计版）', kind: 'design', version: 1, versionId: nid(),
+      designJson: YONGYIN_DESIGN, previewHtml: '' }
+    formTemplates.push(tpl); return J({ id: tpl.id })
+  }
+  if ((m = M(/^\/forms\/templates\/(\d+)\/copy$/)) && method === 'post') {
+    const src = formTemplates.find(x => x.id === +m[1]); if (!src) return notFound(config, '模板')
+    const tpl = { ...JSON.parse(JSON.stringify(src)), id: nid(), name: src.name + '（副本）', version: 1, versionId: nid() }
+    formTemplates.push(tpl); return J({ id: tpl.id })
+  }
+  if ((m = M(/^\/forms\/templates\/(\d+)\/active$/)) && method === 'post') {
+    const tpl = formTemplates.find(x => x.id === +m[1]); if (tpl) tpl.isActive = !!body.active
+    return J({ id: +m[1] })
+  }
+  if ((m = M(/^\/forms\/templates\/(\d+)$/)) && method === 'put') {
+    const tpl = formTemplates.find(x => x.id === +m[1])
+    if (tpl) { tpl.name = body.name; tpl.code = body.code; tpl.desc = body.desc
+      if (body.fields) tpl.fieldsJson = JSON.stringify(body.fields) }
+    return J({ id: +m[1] })
+  }
   if (path === '/forms/fill-context' && method === 'get') return J({ userName: '访客', department: '工程咨询事业部', today: today() })
   if (path === '/forms/records' && method === 'get') {
     let rows = [...db.records]
@@ -766,16 +807,16 @@ export function guestAdapter(config) {
     return J({ rows: pageOf(rows, params), total: rows.length })
   }
   if (path === '/forms/records' && method === 'post') {
-    const tpl = FORM_TEMPLATES.find(t => t.id === body.templateId); if (!tpl) return fail(config, 400, '模板不存在')
+    const tpl = formTemplates.find(t => t.id === body.templateId); if (!tpl) return fail(config, 400, '模板不存在')
     const year = new Date().getFullYear()
     const count = db.records.filter(r => r.no.startsWith(`${tpl.code}-${year}-`)).length
-    const byKey = tpl.kind === 'docx' ? null : JSON.parse(tpl.schemaJson).byKey
+    const byKey = tpl.kind === 'schema' ? JSON.parse(tpl.schemaJson).byKey : null
     const rec = {
       id: nid(), no: `${tpl.code}-${year}-${String(count + 1).padStart(3, '0')}`, templateId: tpl.id,
       templateName: tpl.name, templateKey: tpl.key, templateKind: tpl.kind, templateVersionId: tpl.versionId || null,
       status: body.status === '草稿' ? '草稿' : '已保存', departmentId: 1,
       dataJson: JSON.stringify(body.data || {}),
-      fieldsJson: tpl.fieldsJson || null, previewHtml: tpl.previewHtml || null, schemaJson: tpl.schemaJson,
+      fieldsJson: tpl.fieldsJson || null, previewHtml: tpl.previewHtml || null, designJson: tpl.designJson || null, schemaJson: tpl.schemaJson,
       filledByName: byKey ? (body.data?.[byKey] ?? null) : '访客',
       createdAt: nowIso(), updatedAt: nowIso()
     }

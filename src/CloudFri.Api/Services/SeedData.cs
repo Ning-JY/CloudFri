@@ -158,6 +158,41 @@ public static class SeedData
             }
         }
 
+        // 用印申请表在线设计版种子（与 Word 版共存对比；幂等，已存在不覆盖管理员改动）。
+        if (!await db.FormTemplates.AnyAsync(x => x.Key == "yongyin-design"))
+        {
+            var tpl = new FormTemplate
+            {
+                Key = "yongyin-design", Name = "用印申请表（在线设计版）", Code = "YY", Kind = "design",
+                SchemaJson = "{}", Sort = 0,
+                Desc = "在线设计版：版式在系统里设计、所见即所得，意见栏打印后手签。改版在模板管理里打开设计器。"
+            };
+            db.FormTemplates.Add(tpl);
+            await db.SaveChangesAsync();
+            var fields = new[]
+            {
+                new FormService.FieldCfg("用印事由", "textarea", true),
+                new FormService.FieldCfg("印章类别", "select", true,
+                    new List<string> { "公司公章", "合同专用章", "财务专用章", "法人章" }),
+                new FormService.FieldCfg("用印文件份数", "number", true),
+                new FormService.FieldCfg("申请部门", "text", false, null, null, "department"),
+                new FormService.FieldCfg("经办人", "text", false, null, null, "user"),
+                new FormService.FieldCfg("文件报送单位", "text", true),
+                new FormService.FieldCfg("文件主要内容", "textarea", true)
+            };
+            var ver = new FormTemplateVersion
+            {
+                TemplateId = tpl.Id, Version = 1, StoredPath = "", PreviewHtml = "",
+                FieldsJson = System.Text.Json.JsonSerializer.Serialize(fields,
+                    new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }),
+                DesignJson = """{"title": "宜宾规划设计咨询集团有限公司", "subtitle": "用印申请表", "titleSize": 18, "subtitleSize": 16, "fontSize": 14, "cellPadding": 9, "colWidths": [22, 28, 22, 28], "remark": "备注：部门填写初审意见，领导签署审批意见。", "rows": [{"height": 52, "cells": [{"kind": "label", "text": "用印事由", "colspan": 1, "rowspan": 1, "hidden": false, "align": "left", "bold": true, "bg": "#f2f6f3"}, {"kind": "field", "text": "", "field": "用印事由", "colspan": 3, "rowspan": 1, "hidden": false, "align": "left", "bold": false}, {"kind": "blank", "text": "", "colspan": 1, "rowspan": 1, "hidden": true}, {"kind": "blank", "text": "", "colspan": 1, "rowspan": 1, "hidden": true}]}, {"height": 44, "cells": [{"kind": "label", "text": "印章类别", "colspan": 1, "rowspan": 1, "hidden": false, "align": "left", "bold": true, "bg": "#f2f6f3"}, {"kind": "field", "text": "", "field": "印章类别", "colspan": 1, "rowspan": 1, "hidden": false, "align": "left", "bold": false}, {"kind": "label", "text": "用印文件份数", "colspan": 1, "rowspan": 1, "hidden": false, "align": "left", "bold": true, "bg": "#f2f6f3"}, {"kind": "field", "text": "", "field": "用印文件份数", "colspan": 1, "rowspan": 1, "hidden": false, "align": "left", "bold": false}]}, {"height": 44, "cells": [{"kind": "label", "text": "申请部门", "colspan": 1, "rowspan": 1, "hidden": false, "align": "left", "bold": true, "bg": "#f2f6f3"}, {"kind": "field", "text": "", "field": "申请部门", "colspan": 1, "rowspan": 1, "hidden": false, "align": "left", "bold": false}, {"kind": "label", "text": "经办人", "colspan": 1, "rowspan": 1, "hidden": false, "align": "left", "bold": true, "bg": "#f2f6f3"}, {"kind": "field", "text": "", "field": "经办人", "colspan": 1, "rowspan": 1, "hidden": false, "align": "left", "bold": false}]}, {"height": 44, "cells": [{"kind": "label", "text": "文件报送单位", "colspan": 1, "rowspan": 1, "hidden": false, "align": "left", "bold": true, "bg": "#f2f6f3"}, {"kind": "field", "text": "", "field": "文件报送单位", "colspan": 3, "rowspan": 1, "hidden": false, "align": "left", "bold": false}, {"kind": "blank", "text": "", "colspan": 1, "rowspan": 1, "hidden": true}, {"kind": "blank", "text": "", "colspan": 1, "rowspan": 1, "hidden": true}]}, {"height": 76, "cells": [{"kind": "label", "text": "文件主要内容", "colspan": 1, "rowspan": 1, "hidden": false, "align": "left", "bold": true, "bg": "#f2f6f3"}, {"kind": "field", "text": "", "field": "文件主要内容", "colspan": 3, "rowspan": 1, "hidden": false, "align": "left", "bold": false}, {"kind": "blank", "text": "", "colspan": 1, "rowspan": 1, "hidden": true}, {"kind": "blank", "text": "", "colspan": 1, "rowspan": 1, "hidden": true}]}, {"height": 110, "cells": [{"kind": "sign", "text": "部门负责人意见：", "colspan": 2, "rowspan": 1, "hidden": false, "align": "left", "bold": false}, {"kind": "blank", "text": "", "colspan": 1, "rowspan": 1, "hidden": true}, {"kind": "sign", "text": "分管领导意见：", "colspan": 2, "rowspan": 1, "hidden": false, "align": "left", "bold": false}, {"kind": "blank", "text": "", "colspan": 1, "rowspan": 1, "hidden": true}]}, {"height": 110, "cells": [{"kind": "sign", "text": "总经理意见：", "colspan": 2, "rowspan": 1, "hidden": false, "align": "left", "bold": false}, {"kind": "blank", "text": "", "colspan": 1, "rowspan": 1, "hidden": true}, {"kind": "sign", "text": "董事长意见：", "colspan": 2, "rowspan": 1, "hidden": false, "align": "left", "bold": false}, {"kind": "blank", "text": "", "colspan": 1, "rowspan": 1, "hidden": true}]}, {"height": 84, "cells": [{"kind": "sign", "text": "印章保管员存档签字确认：", "colspan": 4, "rowspan": 1, "hidden": false, "align": "left", "bold": false}, {"kind": "blank", "text": "", "colspan": 1, "rowspan": 1, "hidden": true}, {"kind": "blank", "text": "", "colspan": 1, "rowspan": 1, "hidden": true}, {"kind": "blank", "text": "", "colspan": 1, "rowspan": 1, "hidden": true}]}]}"""
+            };
+            db.FormTemplateVersions.Add(ver);
+            await db.SaveChangesAsync();
+            tpl.CurrentVersionId = ver.Id;
+            await db.SaveChangesAsync();
+        }
+
         await db.SaveChangesAsync();
 
         await EnsureDepartmentsAndRolesAsync(db);

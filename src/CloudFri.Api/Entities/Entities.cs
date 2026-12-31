@@ -264,9 +264,9 @@ public class FormTemplate
     public string SchemaJson { get; set; } = "{}";
     public int Sort { get; set; }
     public bool IsActive { get; set; } = true;
-    /// <summary>schema（内置字段配置）/ docx（上传 Word 占位符模板）。</summary>
+    /// <summary>schema（内置字段配置）/ docx（上传 Word 占位符模板）/ design（在线设计表格模板）。</summary>
     public string Kind { get; set; } = "schema";
-    /// <summary>docx 模板当前版本 Id（schema 模板为空）。</summary>
+    /// <summary>docx/design 模板当前版本 Id（schema 模板为空）。</summary>
     public int? CurrentVersionId { get; set; }
 }
 
@@ -284,6 +284,8 @@ public class FormTemplateVersion
     public string FieldsJson { get; set; } = "[]";
     /// <summary>解析生成的预览 HTML（占位符为 span.ff[data-f]），上传时生成、随版本保存。</summary>
     public string PreviewHtml { get; set; } = "";
+    /// <summary>在线设计版结构 JSON（kind=design 时有值）：标题/列宽/行单元格（标签/字段/签名区）/字号对齐等。</summary>
+    public string? DesignJson { get; set; }
     public int? CreatedByUserId { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.Now;
 }
@@ -306,6 +308,8 @@ public class FormRecord
     public string? FieldsSnapshotJson { get; set; }
     /// <summary>填写时的预览 HTML 快照（docx 记录）。</summary>
     public string? PreviewSnapshotHtml { get; set; }
+    /// <summary>填写时的在线设计结构快照 JSON（design 记录，模板改版不影响旧记录版式）。</summary>
+    public string? DesignSnapshotJson { get; set; }
     /// <summary>归属部门（填写人主部门，数据权限隔离用）。</summary>
     public int? DepartmentId { get; set; }
     /// <summary>草稿 / 已保存。</summary>

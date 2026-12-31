@@ -34,6 +34,26 @@ public class FormsController : ControllerBase
         return Ok(new { id });
     }
 
+    /// <summary>在线设计新建模板（不带 templateId）或给现有设计模板发布新版本（带 templateId）。</summary>
+    [HasPermission("form:template")]
+    [HttpPost("templates/design")]
+    public async Task<IActionResult> SaveDesign(FormService.DesignTemplateReq req)
+    {
+        var (id, error) = await _svc.SaveDesignTemplateAsync(req, User.UserId());
+        if (error != null) return BadRequest(new { message = error });
+        return Ok(new { id });
+    }
+
+    /// <summary>把 Word 模板复制为在线设计版。</summary>
+    [HasPermission("form:template")]
+    [HttpPost("templates/{id:int}/copy-as-design")]
+    public async Task<IActionResult> CopyAsDesign(int id)
+    {
+        var (newId, error) = await _svc.CopyAsDesignAsync(id, User.UserId());
+        if (error != null) return BadRequest(new { message = error });
+        return Ok(new { id = newId });
+    }
+
     [HasPermission("form:template")]
     [HttpPut("templates/{id:int}")]
     public async Task<IActionResult> UpdateTemplate(int id, FormService.TemplateMetaReq req)
