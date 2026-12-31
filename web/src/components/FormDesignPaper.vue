@@ -5,15 +5,23 @@ import { designHtml } from './formDesign'
 const props = defineProps({
   design: { type: Object, required: true },
   data: { type: Object, default: () => ({}) },
-  selected: { type: Object, default: null },
+  selected: { type: Object, default: null }, // {block,r,c}
+  selectedBlock: { type: Number, default: -1 },
   selectable: { type: Boolean, default: false }
 })
-const emit = defineEmits(['select'])
-const html = computed(() => designHtml(props.design, props.data, { selected: props.selected }))
+const emit = defineEmits(['select', 'selectBlock'])
+const html = computed(() => designHtml(props.design, props.data,
+  { selected: props.selected, selectedBlock: props.selectedBlock, selectable: props.selectable }))
 function onClick(e) {
   if (!props.selectable) return
   const td = e.target.closest('td[data-r]')
-  if (td) emit('select', { r: +td.dataset.r, c: +td.dataset.c })
+  if (td) {
+    emit('selectBlock', +td.dataset.b)
+    emit('select', { block: +td.dataset.b, r: +td.dataset.r, c: +td.dataset.c })
+    return
+  }
+  const blk = e.target.closest('[data-block]')
+  if (blk) emit('selectBlock', +blk.dataset.block)
 }
 </script>
 
@@ -27,4 +35,5 @@ function onClick(e) {
 .design-paper :deep(.ffv) { color: #1d3fae; font-weight: 600; }
 .design-paper.selectable :deep(td) { cursor: pointer; }
 .design-paper.selectable :deep(td:hover) { background: rgba(74, 108, 247, .05); }
+.design-paper.selectable :deep([data-block]) { cursor: pointer; }
 </style>

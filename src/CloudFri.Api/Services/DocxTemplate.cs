@@ -125,21 +125,96 @@ public static class DocxTemplate
         return sb.ToString();
     }
 
+    /// <summary>run 级字体样式：rFonts（eastAsia 优先，其次 ascii/hAnsi）、字号、加粗、斜体、下划线、颜色。
+    /// 旧版只取首个 run 字号/加粗且完全没读字体，导致备注黑体等原格式在预览/打印全丢。</summary>
+    private static string RunStyle(XElement? rPr)
+    {
+        if (rPr == null) return "";
+        var styles = new List<string>();
+        var fonts = rPr.Element(W + "rFonts");
+        var font = fonts?.Attribute(W + "eastAsia")?.Value
+                   ?? fonts?.Attribute(W + "ascii")?.Value
+                   ?? fonts?.Attribute(W + "hAnsi")?.Value;
+        if (!string.IsNullOrWhiteSpace(font))
+            styles.Add($"font-family:{FontCss(font)}");
+        var sz = rPr.Element(W + "sz")?.Attribute(W + "val")?.Value;
+        if (int.TryParse(sz, out var halfPt) && halfPt > 0)
+            styles.Add($"font-size:{halfPt / 2.0:0.#}pt");
+        var b = rPr.Element(W + "b");
+        if (b != null && b.Attribute(W + "val")?.Value is not ("0" or "false" or "off"))
+            styles.Add("font-weight:700");
+        var i = rPr.Element(W + "i");
+        if (i != null && i.Attribute(W + "val")?.Value is not ("0" or "false" or "off"))
+            styles.Add("font-style:italic");
+        var u = rPr.Element(W + "u")?.Attribute(W + "val")?.Value;
+        if (!string.IsNullOrEmpty(u) && u != "none")
+            styles.Add("text-decoration:underline");
+        var color = rPr.Element(W + "color")?.Attribute(W + "val")?.Value;
+        if (!string.IsNullOrEmpty(color) && color != "auto" && color.Length == 6)
+            styles.Add($"color:#{color}");
+        return string.Join(";", styles);
+    }
+
+    private static string FontCss(string font) => font switch
+    {
+        "黑体" or "SimHei" => "&quot;SimHei&quot;,&quot;黑体&quot;,&quot;Microsoft YaHei&quot;,sans-serif",
+        "宋体" or "SimSun" => "&quot;SimSun&quot;,&quot;宋体&quot;,serif",
+        "仿宋" or "FangSong" => "&quot;FangSong&quot;,&quot;仿宋&quot;,&quot;STFangsong&quot;,serif",
+        "楷体" or "KaiTi" => "&quot;KaiTi&quot;,&quot;楷体&quot;,&quot;STKaiti&quot;,serif",
+        "微软雅黑" or "Microsoft YaHei" => "&quot;Microsoft YaHei&quot;,&quot;微软雅黑&quot;,sans-serif",
+        _ => $"&quot;{Esc(font)}&quot;,sans-serif"
+    };
+
     private static string ParaHtml(XElement p, bool inCell = false)
     {
-        var text = ParaText(p);
         var jc = p.Element(W + "pPr")?.Element(W + "jc")?.Attribute(W + "val")?.Value;
         var align = jc switch { "center" => "center", "right" => "right", "both" => "justify", _ => null };
-        // 取首个带格式 run 的字号/加粗作整段近似
-        var rPr = p.Elements(W + "r").Select(r => r.Element(W + "rPr")).FirstOrDefault(x => x != null);
-        var sz = rPr?.Element(W + "sz")?.Attribute(W + "val")?.Value;
-        var bold = rPr?.Element(W + "b") != null;
-        var styles = new List<string>();
-        if (align != null) styles.Add($"text-align:{align}");
-        if (int.TryParse(sz, out var halfPt) && halfPt > 0) styles.Add($"font-size:{halfPt / 2.0:0.#}pt");
-        if (bold) styles.Add("font-weight:700");
-        var style = styles.Count > 0 ? $" style=\"{string.Join(";", styles)}\"" : "";
-        var content = text.Length == 0 ? "&nbsp;" : TextWithPlaceholders(text);
+        var style = align != null ? $" style=\"text-align:{align}\"" : "";
+        // 逐 run 输出带各自字体样式的 span；占位符可能跨 run，先合并文本定位占位符区间，
+        // 区间内文字归到起始 run 的样式，区间外按原 run 切分，保证每段字体不丢。
+        var runs = p.Elements(W + "r")
+            .Select(r => (Text: string.Concat(r.Descendants(W + "t").Select(t => t.Value)),
+                          Style: RunStyle(r.Element(W + "rPr"))))
+            .Where(r => r.Text.Length > 0).ToList();
+        if (runs.Count == 0)
+            return inCell ? $"<div{style}>&nbsp;</div>" : $"<p{style}>&nbsp;</p>";
+        var full = string.Concat(runs.Select(r => r.Text));
+        var placeholders = Placeholder.Matches(full)
+            .Select(m => (Start: m.Index, End: m.Index + m.Length, Name: m.Groups[1].Value.Trim())).ToList();
+        var sb = new StringBuilder();
+        var pos = 0;
+        foreach (var run in runs)
+        {
+            var runStart = pos;
+            var runEnd = pos + run.Text.Length;
+            pos = runEnd;
+            var cur = runStart;
+            while (cur < runEnd)
+            {
+                var ph = placeholders.FirstOrDefault(x => cur >= x.Start && cur < x.End);
+                if (ph.Name != null)
+                {
+                    if (cur == ph.Start)
+                    {
+                        var st = run.Style.Length > 0 ? $" style=\"{run.Style}\"" : "";
+                        sb.Append($"<span class=\"ff\" data-f=\"{Esc(ph.Name)}\"{st}>{{{{{Esc(ph.Name)}}}}}</span>");
+                    }
+                    cur = Math.Min(ph.End, runEnd);
+                }
+                else
+                {
+                    var nextPh = placeholders.Where(x => x.Start > cur).Select(x => x.Start).DefaultIfEmpty(runEnd).Min();
+                    var segEnd = Math.Min(nextPh, runEnd);
+                    var seg = full[cur..segEnd];
+                    if (seg.Length > 0)
+                        sb.Append(run.Style.Length > 0
+                            ? $"<span style=\"{run.Style}\">{Esc(seg)}</span>"
+                            : Esc(seg));
+                    cur = segEnd;
+                }
+            }
+        }
+        var content = sb.Length == 0 ? "&nbsp;" : sb.ToString();
         return inCell ? $"<div{style}>{content}</div>" : $"<p{style}>{content}</p>";
     }
 

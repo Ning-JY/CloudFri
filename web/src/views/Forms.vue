@@ -147,11 +147,12 @@ function del(r) {
 // docx 预览：占位符 span 替换为填写值（空值显示灰色字段名）
 const previewHtml = computed(() => {
   const html = curTpl.value?.previewHtml || ''
-  return html.replace(/<span class="ff" data-f="([^"]*)">\{\{[^}]*\}\}<\/span>/g, (m, name) => {
+  return html.replace(/<span class="ff" data-f="([^"]*)"(?:\s+style="([^"]*)")?>\{\{[^}]*\}\}<\/span>/g, (m, name, style) => {
     const v = formData.value[name]
+    const st = style ? ` style="${style}"` : ''
     return v != null && String(v).trim() !== ''
-      ? `<span class="ffv">${esc(v).replace(/\n/g, '<br>')}</span>`
-      : `<span class="ffe">${esc(name)}</span>`
+      ? `<span class="ffv"${st}>${esc(v).replace(/\n/g, '<br>')}</span>`
+      : `<span class="ffe"${st}>${esc(name)}</span>`
   })
 })
 
@@ -198,8 +199,8 @@ async function printRecord(r) {
   if (tpl.kind === 'design') {
     printHtml(tpl.name, designHtml(parseDesign(tpl.designJson), data, { forPrint: true }))
   } else if (tpl.kind === 'docx') {
-    const html = (tpl.previewHtml || '').replace(/<span class="ff" data-f="([^"]*)">\{\{[^}]*\}\}<\/span>/g,
-      (m, name) => esc(data[name] ?? '').replace(/\n/g, '<br>'))
+    const html = (tpl.previewHtml || '').replace(/<span class="ff" data-f="([^"]*)"(?:\s+style="([^"]*)")?>\{\{[^}]*\}\}<\/span>/g,
+      (m, name, style) => `<span${style ? ` style="${style}"` : ''}>${esc(data[name] ?? '').replace(/\n/g, '<br>')}</span>`)
     printHtml(tpl.name, html)
   } else printHtml(tpl.name, formalHTML(tpl, data))
 }
@@ -382,7 +383,7 @@ const AUTO_OPTS = [
     <n-modal :mask-closable="false" v-model:show="showForm" preset="card"
       :title="curTpl ? curTpl.name + (mode === 'view' ? ' · 查看' : curRecord ? ' · 编辑' : ' · 填写') : '表单'"
       :style="['docx','design'].includes(curTpl?.kind) ? 'width:1180px;max-width:96vw;border-radius:16px' : 'width:680px;border-radius:16px'">
-      <div v-if="['docx','design'].includes(curTpl?.kind)" class="fill-split">
+      <div v-if="['docx','design'].includes(curTpl?.kind)" :class="mode === 'fill' ? 'fill-split' : 'view-wrap'">
         <div v-if="mode === 'fill'" class="fill-form">
           <n-form label-placement="top">
             <n-form-item v-for="f in fieldsOf(curTpl)" :key="f.name" :label="f.name" :required="f.required">
@@ -494,9 +495,13 @@ const AUTO_OPTS = [
 </template>
 
 <style scoped>
-.fill-split { display: grid; grid-template-columns: 360px 1fr; gap: 18px; align-items: start; }
+.fill-split { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 18px; align-items: start; }
 .fill-form { max-height: 68vh; overflow: auto; padding-right: 4px; }
-.fill-preview { max-height: 68vh; overflow: auto; }
+.fill-preview { max-height: 68vh; overflow: auto; min-width: 0; }
+.fill-preview .paper { max-width: 820px; margin: 0 auto; }
+/* 查看模式：无左侧表单，预览占满弹窗宽度、A4 居中，按钮在弹窗底部 footer 一行 */
+.view-wrap .fill-preview { max-height: 72vh; }
+.view-wrap .fill-preview .paper { max-width: 860px; margin: 0 auto; }
 @media (max-width: 860px) { .fill-split { grid-template-columns: 1fr; } }
 .file-pick { display: inline-flex; align-items: center; padding: 6px 14px; border: 1px dashed var(--line); border-radius: 8px; cursor: pointer; font-size: 13px; background: var(--surface, #fff); }
 .file-pick:hover { border-color: var(--pri); color: var(--pri); }

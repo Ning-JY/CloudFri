@@ -35,6 +35,11 @@ public class FormService
         var versionIds = tpls.Where(t => t.CurrentVersionId != null).Select(t => t.CurrentVersionId!.Value).ToList();
         var versions = await _db.FormTemplateVersions.Where(v => versionIds.Contains(v.Id))
             .ToDictionaryAsync(v => v.Id);
+        // 旧版预览 HTML 没带 run 级字体（备注黑体等丢失）：按原模板文件重生成一次并落库
+        var refreshed = false;
+        foreach (var v in versions.Values)
+            if (RefreshPreview(v)) refreshed = true;
+        if (refreshed) await _db.SaveChangesAsync();
         return tpls.Select(t =>
         {
             FormTemplateVersion? v = t.CurrentVersionId is int vid && versions.TryGetValue(vid, out var vv) ? vv : null;
@@ -351,12 +356,32 @@ public class FormService
         return new { rows, total };
     }
 
+    /// <summary>docx 版本预览若为旧版生成（无 font-family），按原文件重生成。返回是否刷新。</summary>
+    private static bool RefreshPreview(FormTemplateVersion v)
+    {
+        if (string.IsNullOrEmpty(v.StoredPath) || !File.Exists(v.StoredPath)) return false;
+        if ((v.PreviewHtml ?? "").Contains("font-family")) return false;
+        try { v.PreviewHtml = DocxTemplate.PreviewHtml(File.ReadAllBytes(v.StoredPath)); return true; }
+        catch { return false; }
+    }
+
     /// <summary>记录详情（含快照，供查看/再次编辑/打印）；越权或不存在返回 null（404）。</summary>
     public async Task<object?> RecordDetailAsync(int id)
     {
         var rec = await VisibleRecordAsync(id);
         if (rec == null) return null;
         var tpl = await _db.FormTemplates.FindAsync(rec.TemplateId);
+        // 旧记录快照预览同样丢字体：按其模板版本原文件重生成快照预览（只修格式还原，不改版式内容）
+        if (tpl?.Kind == "docx" && rec.TemplateVersionId is int vid
+            && !(rec.PreviewSnapshotHtml ?? "").Contains("font-family"))
+        {
+            var ver = await _db.FormTemplateVersions.FindAsync(vid);
+            if (ver != null && RefreshPreview(ver))
+            {
+                rec.PreviewSnapshotHtml = ver.PreviewHtml;
+                await _db.SaveChangesAsync();
+            }
+        }
         return new
         {
             rec.Id, rec.No, rec.TemplateId, rec.TemplateVersionId, rec.Status, rec.DepartmentId,

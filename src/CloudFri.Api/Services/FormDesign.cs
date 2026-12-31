@@ -8,9 +8,10 @@ namespace CloudFri.Api.Services;
 
 /// <summary>
 /// 在线设计流程模板：设计结构 JSON 的字段提取/校验、按设计生成填充 .docx、Word 模板转设计结构。
-/// 设计结构：{title,subtitle,titleSize,subtitleSize,fontSize,cellPadding,colWidths:[百分比],remark,
-/// rows:[{height,cells:[{kind:label|field|blank|sign,text,field,colspan,rowspan,hidden,align,bold,fontSize,bg}]}]}
-/// hidden 为被合并覆盖的单元格（渲染跳过、docx 生成 vMerge continue）。
+/// 设计结构（区块模型）：{version:2,fontSize,blocks:[区块...]}，区块类型：
+/// heading 标题 / text 自由文本段落 / table 表格 / sign 签名栏，各带 font/fontSize/bold/align 等。
+/// 旧版纯表格结构 {title,subtitle,rows,remark,colWidths} 自动转区块兼容。
+/// 表格单元格 hidden 为被合并覆盖的格（渲染跳过、docx 生成 vMerge continue）。
 /// </summary>
 public static class FormDesign
 {
@@ -34,36 +35,66 @@ public static class FormDesign
     private static double Num(JsonElement e, string key, double def) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number
             ? v.GetDouble() : def;
-    private static bool Bool(JsonElement e, string key) =>
-        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.True;
+    private static bool Bool(JsonElement e, string key, bool def = false) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(key, out var v)
+            ? v.ValueKind == JsonValueKind.True : def;
     private static int Int(JsonElement e, string key, int def) => (int)Math.Round(Num(e, key, def));
+    private static bool Has(JsonElement e, string key) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(key, out _);
+
+    /// <summary>取区块列表；旧版结构合成 heading+table+text 区块（JsonElement 借道序列化）。</summary>
+    private static List<JsonElement> Blocks(JsonElement d)
+    {
+        if (d.TryGetProperty("blocks", out var blocks) && blocks.ValueKind == JsonValueKind.Array
+            && blocks.GetArrayLength() > 0)
+            return blocks.EnumerateArray().ToList();
+        var synth = new List<Dictionary<string, object?>>();
+        var title = Str(d, "title");
+        var subtitle = Str(d, "subtitle");
+        if (title.Length > 0) synth.Add(new() { ["type"] = "heading", ["text"] = title,
+            ["fontSize"] = Num(d, "titleSize", 18), ["bold"] = true, ["align"] = "center", ["marginBottom"] = 2 });
+        if (subtitle.Length > 0) synth.Add(new() { ["type"] = "heading", ["text"] = subtitle,
+            ["fontSize"] = Num(d, "subtitleSize", 16), ["bold"] = true, ["align"] = "center", ["marginBottom"] = 14 });
+        var table = new Dictionary<string, object?> { ["type"] = "table",
+            ["cellPadding"] = Num(d, "cellPadding", 9) };
+        if (d.TryGetProperty("colWidths", out var cw)) table["colWidths"] = cw.Clone();
+        if (d.TryGetProperty("rows", out var rows)) table["rows"] = rows.Clone();
+        synth.Add(table);
+        var remark = Str(d, "remark");
+        if (remark.Length > 0) synth.Add(new() { ["type"] = "text", ["text"] = remark,
+            ["fontSize"] = Math.Max(11, Num(d, "fontSize", 14) - 1), ["marginTop"] = 8 });
+        var json = JsonSerializer.Serialize(synth);
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.EnumerateArray().Select(e => e.Clone()).ToList();
+    }
 
     /// <summary>从设计结构提取字段名（去重、按出现顺序）；结构不合法返回 null。</summary>
     public static List<string>? ExtractFields(string? designJson)
     {
         var root = Parse(designJson);
         if (root is not { } d || d.ValueKind != JsonValueKind.Object) return null;
-        if (!d.TryGetProperty("rows", out var rows) || rows.ValueKind != JsonValueKind.Array || rows.GetArrayLength() == 0)
-            return null;
+        var blocks = Blocks(d);
+        if (blocks.Count == 0) return null;
         var fields = new List<string>();
-        foreach (var row in rows.EnumerateArray())
+        void Add(string n) { n = n.Trim(); if (n.Length > 0 && !fields.Contains(n)) fields.Add(n); }
+        void Scan(string text) { foreach (Match m in Placeholder.Matches(text)) Add(m.Groups[1].Value); }
+        foreach (var b in blocks)
         {
-            if (!row.TryGetProperty("cells", out var cells) || cells.ValueKind != JsonValueKind.Array) continue;
-            foreach (var cell in cells.EnumerateArray())
+            if (Str(b, "type") == "table")
             {
-                if (Bool(cell, "hidden")) continue;
-                var kind = Str(cell, "kind", "label");
-                if (kind == "field")
+                if (!b.TryGetProperty("rows", out var rows) || rows.ValueKind != JsonValueKind.Array) continue;
+                foreach (var row in rows.EnumerateArray())
                 {
-                    var name = Str(cell, "field").Trim();
-                    if (name.Length > 0 && !fields.Contains(name)) fields.Add(name);
-                }
-                foreach (Match m in Placeholder.Matches(Str(cell, "text")))
-                {
-                    var name = m.Groups[1].Value.Trim();
-                    if (name.Length > 0 && !fields.Contains(name)) fields.Add(name);
+                    if (!row.TryGetProperty("cells", out var cells) || cells.ValueKind != JsonValueKind.Array) continue;
+                    foreach (var cell in cells.EnumerateArray())
+                    {
+                        if (Bool(cell, "hidden")) continue;
+                        if (Str(cell, "kind", "label") == "field") Add(Str(cell, "field"));
+                        Scan(Str(cell, "text"));
+                    }
                 }
             }
+            else Scan(Str(b, "text"));
         }
         return fields;
     }
@@ -73,25 +104,19 @@ public static class FormDesign
     {
         var d = Parse(designJson) ?? throw new InvalidDataException("设计结构不合法");
         var fontSize = Num(d, "fontSize", 14);
-        var padding = Num(d, "cellPadding", 9);
-        var widths = new List<double>();
-        if (d.TryGetProperty("colWidths", out var cw) && cw.ValueKind == JsonValueKind.Array)
-            widths = cw.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Number)
-                .Select(x => Math.Max(1, x.GetDouble())).ToList();
-        if (widths.Count == 0) widths = new List<double> { 25, 75 };
-        var totalW = widths.Sum();
         const int tableTwips = 9638; // A4 宽 11906 - 左右页边距各 1134
-        var gridTwips = widths.Select(w => (int)Math.Round(w / totalW * tableTwips)).ToList();
 
-        XElement Run(string text, double sizePt, bool bold, string? color = null)
+        XElement Run(string text, double sizePt, bool bold, string? font = null, bool italic = false, string? color = null)
         {
+            var fontName = string.IsNullOrWhiteSpace(font) ? "Microsoft YaHei" : font!;
             var rPr = new XElement(W + "rPr",
                 new XElement(W + "rFonts",
-                    new XAttribute(W + "ascii", "Microsoft YaHei"), new XAttribute(W + "eastAsia", "Microsoft YaHei"),
-                    new XAttribute(W + "hAnsi", "Microsoft YaHei")),
+                    new XAttribute(W + "ascii", fontName), new XAttribute(W + "eastAsia", fontName),
+                    new XAttribute(W + "hAnsi", fontName), new XAttribute(W + "cs", fontName)),
                 new XElement(W + "sz", new XAttribute(W + "val", ((int)Math.Round(sizePt * 2)).ToString())),
                 new XElement(W + "szCs", new XAttribute(W + "val", ((int)Math.Round(sizePt * 2)).ToString())));
             if (bold) rPr.Add(new XElement(W + "b"));
+            if (italic) rPr.Add(new XElement(W + "i"));
             if (color != null) rPr.Add(new XElement(W + "color", new XAttribute(W + "val", color)));
             var run = new XElement(W + "r", rPr);
             var lines = (text ?? "").Replace("\r\n", "\n").Split('\n');
@@ -102,42 +127,56 @@ public static class FormDesign
             }
             return run;
         }
-        XElement Para(string text, double sizePt, bool bold, string align, int after = 0, string? color = null)
+        XElement Para(string text, double sizePt, bool bold, string align, int after = 0,
+            string? font = null, bool italic = false, string? color = null, int before = 0)
         {
             var pPr = new XElement(W + "pPr",
                 new XElement(W + "jc", new XAttribute(W + "val", align)),
-                new XElement(W + "spacing", new XAttribute(W + "after", after.ToString()),
+                new XElement(W + "spacing", new XAttribute(W + "before", before.ToString()),
+                    new XAttribute(W + "after", after.ToString()),
                     new XAttribute(W + "line", "360"), new XAttribute(W + "lineRule", "auto")));
-            return new XElement(W + "p", pPr, Run(text, sizePt, bold, color));
+            return new XElement(W + "p", pPr, Run(text, sizePt, bold, font, italic, color));
         }
         string FillText(string text) => Placeholder.Replace(text ?? "",
             m => values.TryGetValue(m.Groups[1].Value.Trim(), out var v) ? v : "");
+        string AlignOf(JsonElement e) => Str(e, "align", "left") switch
+        { "center" => "center", "right" => "right", _ => "left" };
 
-        var body = new XElement(W + "body");
-        var title = Str(d, "title");
-        var subtitle = Str(d, "subtitle");
-        if (title.Length > 0) body.Add(Para(title, Num(d, "titleSize", 18), true, "center", 60));
-        if (subtitle.Length > 0) body.Add(Para(subtitle, Num(d, "subtitleSize", 16), true, "center", 240));
-
-        var tblPr = new XElement(W + "tblPr",
-            new XElement(W + "tblW", new XAttribute(W + "w", tableTwips.ToString()), new XAttribute(W + "type", "dxa")),
-            new XElement(W + "tblLayout", new XAttribute(W + "type", "fixed")),
-            new XElement(W + "tblBorders",
-                new[] { "top", "left", "bottom", "right", "insideH", "insideV" }.Select(b =>
-                    new XElement(W + b, new XAttribute(W + "val", "single"), new XAttribute(W + "sz", "6"),
-                        new XAttribute(W + "space", "0"), new XAttribute(W + "color", "666666")))),
-            new XElement(W + "tblCellMar",
-                new XElement(W + "top", new XAttribute(W + "w", ((int)(padding * 15)).ToString()), new XAttribute(W + "type", "dxa")),
-                new XElement(W + "bottom", new XAttribute(W + "w", ((int)(padding * 15)).ToString()), new XAttribute(W + "type", "dxa")),
-                new XElement(W + "left", new XAttribute(W + "w", "170"), new XAttribute(W + "type", "dxa")),
-                new XElement(W + "right", new XAttribute(W + "w", "170"), new XAttribute(W + "type", "dxa"))));
-        var tbl = new XElement(W + "tbl", tblPr,
-            new XElement(W + "tblGrid", gridTwips.Select(w =>
-                new XElement(W + "gridCol", new XAttribute(W + "w", w.ToString())))));
-
-        if (d.TryGetProperty("rows", out var rows) && rows.ValueKind == JsonValueKind.Array)
+        XElement TableEl(List<double> widths, double padding, bool bordered = true)
         {
-            var vCover = new Dictionary<int, int>(); // 列 -> 纵向合并覆盖到的最后一行
+            var totalW = widths.Sum();
+            var gridTwips = widths.Select(w => (int)Math.Round(w / totalW * tableTwips)).ToList();
+            var borders = new[] { "top", "left", "bottom", "right", "insideH", "insideV" }.Select(bn =>
+                new XElement(W + bn, new XAttribute(W + "val", bordered ? "single" : "none"),
+                    new XAttribute(W + "sz", "6"), new XAttribute(W + "space", "0"),
+                    new XAttribute(W + "color", "666666")));
+            var tblPr = new XElement(W + "tblPr",
+                new XElement(W + "tblW", new XAttribute(W + "w", tableTwips.ToString()), new XAttribute(W + "type", "dxa")),
+                new XElement(W + "tblLayout", new XAttribute(W + "type", "fixed")),
+                new XElement(W + "tblBorders", borders),
+                new XElement(W + "tblCellMar",
+                    new XElement(W + "top", new XAttribute(W + "w", ((int)(padding * 15)).ToString()), new XAttribute(W + "type", "dxa")),
+                    new XElement(W + "bottom", new XAttribute(W + "w", ((int)(padding * 15)).ToString()), new XAttribute(W + "type", "dxa")),
+                    new XElement(W + "left", new XAttribute(W + "w", "170"), new XAttribute(W + "type", "dxa")),
+                    new XElement(W + "right", new XAttribute(W + "w", "170"), new XAttribute(W + "type", "dxa"))));
+            return new XElement(W + "tbl", tblPr,
+                new XElement(W + "tblGrid", gridTwips.Select(w =>
+                    new XElement(W + "gridCol", new XAttribute(W + "w", w.ToString())))));
+        }
+
+        XElement BuildTable(JsonElement b)
+        {
+            var padding = Num(b, "cellPadding", 9);
+            var widths = new List<double>();
+            if (b.TryGetProperty("colWidths", out var cw) && cw.ValueKind == JsonValueKind.Array)
+                widths = cw.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Number)
+                    .Select(x => Math.Max(1, x.GetDouble())).ToList();
+            if (widths.Count == 0) widths = new List<double> { 25, 75 };
+            var totalW = widths.Sum();
+            var gridTwips = widths.Select(w => (int)Math.Round(w / totalW * tableTwips)).ToList();
+            var tbl = TableEl(widths, padding);
+            if (!b.TryGetProperty("rows", out var rows) || rows.ValueKind != JsonValueKind.Array) return tbl;
+            var vCover = new Dictionary<int, int>();
             var rowIdx = -1;
             foreach (var row in rows.EnumerateArray())
             {
@@ -151,7 +190,7 @@ public static class FormDesign
                 if (!row.TryGetProperty("cells", out var cells) || cells.ValueKind != JsonValueKind.Array)
                 { tbl.Add(tr); continue; }
                 var col = 0;
-                var skipUntil = 0; // 横向合并覆盖到的列（被覆盖格不输出，gridSpan 已占位）
+                var skipUntil = 0;
                 foreach (var cell in cells.EnumerateArray())
                 {
                     var colspan = Math.Max(1, Int(cell, "colspan", 1));
@@ -178,9 +217,9 @@ public static class FormDesign
                     if (!Bool(cell, "hidden"))
                     {
                         var kind = Str(cell, "kind", "label");
-                        var align = Str(cell, "align", "left") switch { "center" => "center", "right" => "right", _ => "left" };
                         var size = Num(cell, "fontSize", 0) > 0 ? Num(cell, "fontSize", fontSize) : fontSize;
                         var bold = Bool(cell, "bold");
+                        var font = Str(cell, "font");
                         string text;
                         if (kind == "field")
                         {
@@ -189,11 +228,11 @@ public static class FormDesign
                                 : values.TryGetValue(Str(cell, "field").Trim(), out var v) ? v : "";
                         }
                         else text = FillText(Str(cell, "text"));
-                        tc.Add(Para(text, size, bold, align));
+                        tc.Add(Para(text, size, bold, AlignOf(cell), 0, font, Bool(cell, "italic")));
                         if (kind == "sign")
                         {
                             tc.Add(Para("", size, false, "left"));
-                            tc.Add(Para("签字：　　　　　　日期：　　　　　", Math.Max(9, size - 2), false, "right", 0, "999999"));
+                            tc.Add(Para("签字：　　　　　　日期：　　　　　", Math.Max(9, size - 2), false, "right", 0, font, false, "999999"));
                         }
                     }
                     else tc.Add(new XElement(W + "p"));
@@ -203,10 +242,60 @@ public static class FormDesign
                 }
                 tbl.Add(tr);
             }
+            return tbl;
         }
-        body.Add(tbl);
-        var remark = Str(d, "remark");
-        if (remark.Length > 0) body.Add(Para(remark, Math.Max(10, fontSize - 1), false, "left", 0));
+
+        XElement BuildSign(JsonElement b)
+        {
+            var labels = new List<string>();
+            if (b.TryGetProperty("cols", out var cols) && cols.ValueKind == JsonValueKind.Array)
+                foreach (var c in cols.EnumerateArray())
+                    labels.Add(c.ValueKind == JsonValueKind.String ? c.GetString() ?? "" : Str(c, "label"));
+            if (labels.Count == 0) labels.Add("签字：");
+            var height = Num(b, "height", 110);
+            var size = Num(b, "fontSize", 0) > 0 ? Num(b, "fontSize", fontSize) : fontSize;
+            var font = Str(b, "font");
+            var tbl = TableEl(labels.Select(_ => 100.0 / labels.Count).ToList(), 9, Bool(b, "bordered", true));
+            var tr = new XElement(W + "tr",
+                new XElement(W + "trPr", new XElement(W + "trHeight",
+                    new XAttribute(W + "val", ((int)(height * 15)).ToString()),
+                    new XAttribute(W + "hRule", "atLeast"))));
+            foreach (var label in labels)
+            {
+                var tc = new XElement(W + "tc",
+                    new XElement(W + "tcPr",
+                        new XElement(W + "tcW", new XAttribute(W + "w", (tableTwips / labels.Count).ToString()), new XAttribute(W + "type", "dxa")),
+                        new XElement(W + "vAlign", new XAttribute(W + "val", "top"))),
+                    Para(FillText(label), size, Bool(b, "bold"), "left", 0, font));
+                if (Bool(b, "showDate", true))
+                {
+                    tc.Add(Para("", size, false, "left"));
+                    tc.Add(Para("签字：　　　　　　日期：　　　　　", Math.Max(9, size - 2), false, "right", 0, font, false, "999999"));
+                }
+                tr.Add(tc);
+            }
+            tbl.Add(tr);
+            return tbl;
+        }
+
+        var body = new XElement(W + "body");
+        foreach (var b in Blocks(d))
+        {
+            switch (Str(b, "type"))
+            {
+                case "heading":
+                case "text":
+                {
+                    var size = Num(b, "fontSize", 0) > 0 ? Num(b, "fontSize", fontSize) : fontSize;
+                    body.Add(Para(FillText(Str(b, "text")), size, Bool(b, "bold"), AlignOf(b),
+                        (int)(Num(b, "marginBottom", 0) * 15), Str(b, "font"), Bool(b, "italic"),
+                        null, (int)(Num(b, "marginTop", 0) * 15)));
+                    break;
+                }
+                case "table": body.Add(BuildTable(b)); break;
+                case "sign": body.Add(BuildSign(b)); break;
+            }
+        }
         body.Add(new XElement(W + "sectPr",
             new XElement(W + "pgSz", new XAttribute(W + "w", "11906"), new XAttribute(W + "h", "16838")),
             new XElement(W + "pgMar", new XAttribute(W + "top", "1134"), new XAttribute(W + "right", "1134"),
@@ -250,7 +339,8 @@ public static class FormDesign
     }
 
     // ---------- Word 模板转设计结构 ----------
-    /// <summary>把 docx 模板的标题段落+表格转成设计结构 JSON（占位符单元格转字段，合并/列宽/对齐/加粗/底纹尽量保留）。</summary>
+    /// <summary>把 docx 模板转成区块设计结构：表格外段落→标题/自由文本（带原字体字号加粗对齐），
+    /// 表格→表格区块（占位符单元格转字段，合并/列宽/对齐/加粗/底纹/单元格字体字号尽量保留）。</summary>
     public static string FromDocx(byte[] docx)
     {
         using var zip = new ZipArchive(new MemoryStream(docx), ZipArchiveMode.Read);
@@ -260,31 +350,32 @@ public static class FormDesign
         var body = doc.Root?.Element(W + "body") ?? throw new InvalidDataException("不是有效的 docx 文件");
         string ParaText(XElement p) => string.Concat(p.Descendants(W + "t").Select(t => t.Value)).Trim();
 
-        var parasBefore = new List<string>();
-        var parasAfter = new List<string>();
-        var tables = new List<XElement>();
-        var seenTable = false;
-        foreach (var el in body.Elements())
+        // 段落首个 run 的字体/字号/加粗/斜体/对齐
+        (string Font, double Size, bool Bold, bool Italic, string Align) ParaStyle(XElement p)
         {
-            if (el.Name == W + "tbl") { tables.Add(el); seenTable = true; }
-            else if (el.Name == W + "p")
-            {
-                var t = ParaText(el);
-                if (t.Length == 0) continue;
-                (seenTable ? parasAfter : parasBefore).Add(t);
-            }
+            var jc = p.Element(W + "pPr")?.Element(W + "jc")?.Attribute(W + "val")?.Value;
+            var align = jc switch { "center" => "center", "right" => "right", _ => "left" };
+            var rPr = p.Elements(W + "r").Select(r => r.Element(W + "rPr")).FirstOrDefault(x => x != null);
+            var fonts = rPr?.Element(W + "rFonts");
+            var font = fonts?.Attribute(W + "eastAsia")?.Value
+                       ?? fonts?.Attribute(W + "ascii")?.Value
+                       ?? fonts?.Attribute(W + "hAnsi")?.Value ?? "";
+            var sz = rPr?.Element(W + "sz")?.Attribute(W + "val")?.Value;
+            var size = int.TryParse(sz, out var hp) && hp > 0 ? hp / 2.0 : 0;
+            var bold = rPr?.Element(W + "b") != null;
+            var italic = rPr?.Element(W + "i") != null;
+            return (font, size, bold, italic, align);
         }
 
-        var rowsOut = new List<object>();
-        List<double> colWidths = new();
-        foreach (var tbl in tables)
+        Dictionary<string, object?> TableBlock(XElement tbl)
         {
             var grid = tbl.Element(W + "tblGrid")?.Elements(W + "gridCol")
                 .Select(g => int.TryParse(g.Attribute(W + "w")?.Value, out var w) ? w : 0).ToList() ?? new List<int>();
-            if (colWidths.Count == 0 && grid.Sum() > 0)
-                colWidths = grid.Select(w => Math.Round(w * 100.0 / grid.Sum(), 1)).ToList();
+            var colWidths = grid.Sum() > 0
+                ? grid.Select(w => Math.Round(w * 100.0 / grid.Sum(), 1)).ToList()
+                : new List<double> { 25, 75 };
+            var rowsOut = new List<object>();
             var trs = tbl.Elements(W + "tr").ToList();
-            // 预计算 rowspan：vMerge restart 向下数 continue
             for (var ri = 0; ri < trs.Count; ri++)
             {
                 var cellsOut = new List<object>();
@@ -321,20 +412,18 @@ public static class FormDesign
                             if (!found) break;
                             rowspan++;
                         }
-                    var text = string.Join("\n", tc.Elements(W + "p").Select(ParaText).Where(t => t.Length > 0));
+                    var paras = tc.Elements(W + "p").ToList();
+                    var text = string.Join("\n", paras.Select(ParaText).Where(t => t.Length > 0));
                     var fields = Placeholder.Matches(text).Select(m => m.Groups[1].Value.Trim()).ToList();
-                    var firstPara = tc.Elements(W + "p").FirstOrDefault();
-                    var jc = firstPara?.Element(W + "pPr")?.Element(W + "jc")?.Attribute(W + "val")?.Value;
-                    var rPr = tc.Descendants(W + "rPr").FirstOrDefault();
-                    var bold = rPr?.Element(W + "b") != null;
+                    var st = paras.Count > 0 ? ParaStyle(paras[0]) : ("", 0, false, false, "left");
                     var fill = tcPr?.Element(W + "shd")?.Attribute(W + "fill")?.Value;
                     var cell = new Dictionary<string, object?>
                     {
                         ["kind"] = fields.Count > 0 ? "field" : (text.Length > 0 ? "label" : "blank"),
                         ["text"] = fields.Count == 1 && Placeholder.Replace(text, "").Trim().Length == 0 ? "" : text,
                         ["colspan"] = gridSpan, ["rowspan"] = rowspan, ["hidden"] = false,
-                        ["align"] = jc switch { "center" => "center", "right" => "right", _ => "left" },
-                        ["bold"] = bold
+                        ["align"] = st.Align, ["bold"] = st.Bold, ["italic"] = st.Italic,
+                        ["font"] = st.Font, ["fontSize"] = st.Size
                     };
                     if (fields.Count > 0) cell["field"] = fields[0];
                     if (!string.IsNullOrEmpty(fill) && fill != "auto") cell["bg"] = "#" + fill;
@@ -343,16 +432,34 @@ public static class FormDesign
                 }
                 rowsOut.Add(new Dictionary<string, object?> { ["height"] = 0, ["cells"] = cellsOut });
             }
+            return new Dictionary<string, object?>
+            { ["type"] = "table", ["colWidths"] = colWidths, ["cellPadding"] = 9, ["rows"] = rowsOut };
         }
-        if (colWidths.Count == 0) colWidths = new List<double> { 25, 75 };
-        var design = new Dictionary<string, object?>
+
+        var blocks = new List<object>();
+        var seenTable = false;
+        foreach (var el in body.Elements())
         {
-            ["title"] = parasBefore.ElementAtOrDefault(0) ?? "",
-            ["subtitle"] = parasBefore.ElementAtOrDefault(1) ?? "",
-            ["titleSize"] = 18, ["subtitleSize"] = 16, ["fontSize"] = 14, ["cellPadding"] = 9,
-            ["colWidths"] = colWidths, ["rows"] = rowsOut,
-            ["remark"] = string.Join(" ", parasAfter.Concat(parasBefore.Skip(2)))
-        };
+            if (el.Name == W + "tbl") { blocks.Add(TableBlock(el)); seenTable = true; }
+            else if (el.Name == W + "p")
+            {
+                var t = ParaText(el);
+                if (t.Length == 0) continue;
+                var st = ParaStyle(el);
+                // 表格前居中大字当标题，其余（含表后备注）当自由文本，字体字号照原样带入
+                var isHeading = !seenTable && st.Align == "center" && st.Size >= 15;
+                blocks.Add(new Dictionary<string, object?>
+                {
+                    ["type"] = isHeading ? "heading" : "text", ["text"] = t,
+                    ["font"] = st.Font, ["fontSize"] = st.Size > 0 ? st.Size : 14,
+                    ["bold"] = st.Bold || isHeading, ["italic"] = st.Italic, ["align"] = st.Align,
+                    ["marginTop"] = seenTable ? 8 : 0, ["marginBottom"] = isHeading ? 6 : 4
+                });
+            }
+        }
+        if (blocks.Count == 0) blocks.Add(TableBlock(new XElement(W + "tbl")));
+        var design = new Dictionary<string, object?>
+        { ["version"] = 2, ["fontSize"] = 14, ["blocks"] = blocks };
         return JsonSerializer.Serialize(design,
             new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
     }
