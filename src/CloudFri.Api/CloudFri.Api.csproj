@@ -17,6 +17,6 @@
   </ItemGroup>
   <ItemGroup>
     <!-- 报告生成模板（Word）：随程序一起输出/发布，ReportGenController 从 BaseDirectory/Templates 读取 -->
-    <Content Include="Templates\*.docx" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Templates\*.docx;Templates\*.xlsx" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

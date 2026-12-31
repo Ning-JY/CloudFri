@@ -21,17 +21,17 @@ public class FormsController : ControllerBase
     [HttpGet("templates/all")]
     public async Task<IActionResult> TemplatesAll() => Ok(await _svc.TemplatesAsync(includeInactive: true));
 
-    /// <summary>上传 .docx 新建模板（不带 templateId）或给现有模板发新版本（带 templateId）。</summary>
+    /// <summary>上传 .docx/.xlsx 新建模板（不带 templateId）或给现有同类模板发新版本（带 templateId）。</summary>
     [HasPermission("form:template")]
     [HttpPost("templates/upload")]
     [RequestSizeLimit(30_000_000)]
     public async Task<IActionResult> UploadTemplate([FromForm] int? templateId, [FromForm] string? name,
         [FromForm] string? code, [FromForm] string? desc, IFormFile file)
     {
-        if (file == null) return BadRequest(new { message = "请选择要上传的 .docx 模板文件" });
-        var (id, error) = await _svc.UploadTemplateAsync(templateId, name, code, desc, file, User.UserId());
+        if (file == null) return BadRequest(new { message = "请选择要上传的 .docx / .xlsx 模板文件" });
+        var (id, error, note) = await _svc.UploadTemplateAsync(templateId, name, code, desc, file, User.UserId());
         if (error != null) return BadRequest(new { message = error });
-        return Ok(new { id });
+        return Ok(new { id, note });
     }
 
     /// <summary>在线设计新建模板（不带 templateId）或给现有设计模板发布新版本（带 templateId）。</summary>
@@ -103,7 +103,10 @@ public class FormsController : ControllerBase
     {
         var (bytes, fileName, error) = await _svc.DownloadDocxAsync(id);
         if (error != null) return BadRequest(new { message = error });
-        return File(bytes!, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", fileName);
+        var contentType = fileName!.EndsWith(".xlsx")
+            ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            : "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        return File(bytes!, contentType, fileName);
     }
 
     [HasPermission("form:create")]

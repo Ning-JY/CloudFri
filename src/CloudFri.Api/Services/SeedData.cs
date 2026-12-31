@@ -193,11 +193,129 @@ public static class SeedData
             await db.SaveChangesAsync();
         }
 
+        // Excel 财务表种子（资金支付/差旅费报销/开票申请）：幂等，已存在不覆盖管理员改动。
+        // 样本空白处已改 {{字段}} 占位，合计小写求和、合计大写自动转换，审批签字区保留空白。
+        await SeedXlsxTemplateAsync(db, cfg, "zijin-zhifu", "资金支付通用审批单", "ZF",
+            "Excel 模板：摘要/金额明细自动合计并生成大写，审批签字栏打印后手签。改版在模板管理里重新上传。",
+            "zijin-zhifu-template.xlsx", "资金支付通用审批单.xlsx", ZijinFields());
+        await SeedXlsxTemplateAsync(db, cfg, "chailv-baoxiao", "差旅费报销单", "CL",
+            "Excel 模板（横向）：差旅明细 8 行，伙食/公杂/交通/住宿/其它金额自动合计并生成大写，签字栏打印后手签。",
+            "chailv-baoxiao-template.xlsx", "差旅费报销单.xlsx", ChailvFields());
+        await SeedXlsxTemplateAsync(db, cfg, "kaipiao", "开票申请单", "KP",
+            "Excel 模板：合同金额大写自动生成，审批流程签字栏打印后手签。改版在模板管理里重新上传。",
+            "kaipiao-template.xlsx", "开票申请单.xlsx", KaipiaoFields());
+
         await db.SaveChangesAsync();
 
         await EnsureDepartmentsAndRolesAsync(db);
         await EnsureMenusAsync(db);
         await BackfillDepartmentIdsAsync(db);
+    }
+
+private static List<FormService.FieldCfg> ZijinFields()
+    {
+        var fields = new List<FormService.FieldCfg>
+        {
+            new("申请部门", "text", false, null, null, "department"),
+            new("填表日期", "date", false, null, null, "today")
+        };
+        for (var i = 1; i <= 5; i++)
+        {
+            fields.Add(new FormService.FieldCfg($"摘要{i}", "text"));
+            fields.Add(new FormService.FieldCfg($"金额{i}", "number"));
+        }
+        fields.Add(new FormService.FieldCfg("合计小写", "calc", false, null, null, null,
+            new FormCalc.CalcCfg("sum", Enumerable.Range(1, 5).Select(i => $"金额{i}").ToList())));
+        fields.Add(new FormService.FieldCfg("合计大写", "calc", false, null, null, null,
+            new FormCalc.CalcCfg("upper", null, "合计小写")));
+        fields.Add(new FormService.FieldCfg("备注", "textarea"));
+        fields.Add(new FormService.FieldCfg("收款单位", "text", true));
+        fields.Add(new FormService.FieldCfg("账户", "text"));
+        fields.Add(new FormService.FieldCfg("开户银行", "text"));
+        fields.Add(new FormService.FieldCfg("经办人", "text", false, null, null, "user"));
+        return fields;
+    }
+
+    private static List<FormService.FieldCfg> ChailvFields()
+    {
+        var fields = new List<FormService.FieldCfg>
+        {
+            new("报销部门", "text", false, null, null, "department"),
+            new("报销日期", "date", false, null, null, "today"),
+            new("单据张数", "number"),
+            new("出差人", "text", false, null, null, "user"),
+            new("出差事由", "textarea", true)
+        };
+        var cols = new (string Name, string Type)[]
+        {
+            ("起日", "text"), ("止日", "text"), ("出发地", "text"), ("到达地", "text"),
+            ("天数", "number"), ("职别", "text"), ("人数", "number"),
+            ("伙食标准", "number"), ("伙食金额", "number"), ("公杂标准", "number"), ("公杂金额", "number"),
+            ("交通票数", "number"), ("交通金额", "number"), ("住宿票数", "number"), ("住宿金额", "number"),
+            ("其它票数", "number"), ("其它金额", "number")
+        };
+        for (var i = 1; i <= 8; i++)
+            foreach (var (name, type) in cols)
+                fields.Add(new FormService.FieldCfg($"{name}{i}", type));
+        var amountFields = new[] { "伙食金额", "公杂金额", "交通金额", "住宿金额", "其它金额" }
+            .SelectMany(n => Enumerable.Range(1, 8).Select(i => $"{n}{i}")).ToList();
+        fields.Add(new FormService.FieldCfg("合计小写", "calc", false, null, null, null,
+            new FormCalc.CalcCfg("sum", amountFields)));
+        fields.Add(new FormService.FieldCfg("合计大写", "calc", false, null, null, null,
+            new FormCalc.CalcCfg("upper", null, "合计小写")));
+        return fields;
+    }
+
+    private static List<FormService.FieldCfg> KaipiaoFields() => new()
+    {
+        new("申请部门", "text", false, null, null, "department"),
+        new("申请日期", "date", false, null, null, "today"),
+        new("发票种类", "select", true, new List<string> { "增值税专用发票", "增值税普通发票" }),
+        new("甲方单位", "text", true),
+        new("纳税人识别号", "text"),
+        new("项目名称", "text", true),
+        new("合同金额", "number", true),
+        new("合同金额大写", "calc", false, null, null, null,
+            new FormCalc.CalcCfg("upper", null, "合同金额")),
+        new("合同编号", "text"),
+        new("累计已开票金额", "number"),
+        new("本次开票金额", "number", true),
+        new("备注", "textarea")
+    };
+
+    /// <summary>Excel 种子模板落库（幂等）：模板文件随程序发布在 Templates/，首次启动拷入 storage。</summary>
+    private static async Task SeedXlsxTemplateAsync(AppDbContext db, IConfiguration cfg,
+        string key, string name, string code, string desc, string templateFile,
+        string originalFileName, List<FormService.FieldCfg> fields)
+    {
+        if (await db.FormTemplates.AnyAsync(x => x.Key == key)) return;
+        var srcPath = Path.Combine(AppContext.BaseDirectory, "Templates", templateFile);
+        if (!File.Exists(srcPath)) return;
+        var bytes = await File.ReadAllBytesAsync(srcPath);
+        var tpl = new FormTemplate
+        {
+            Key = key, Name = name, Code = code, Kind = "xlsx", SchemaJson = "{}",
+            Desc = desc, Sort = 0
+        };
+        db.FormTemplates.Add(tpl);
+        await db.SaveChangesAsync();
+        var storageRoot = Path.GetFullPath(cfg["Storage:Root"] ?? "storage");
+        var dir = Path.Combine(storageRoot, "form-templates");
+        Directory.CreateDirectory(dir);
+        var stored = Path.Combine(dir, Guid.NewGuid().ToString("N") + ".xlsx");
+        await File.WriteAllBytesAsync(stored, bytes);
+        var ver = new FormTemplateVersion
+        {
+            TemplateId = tpl.Id, Version = 1, StoredPath = stored,
+            OriginalFileName = originalFileName,
+            FieldsJson = System.Text.Json.JsonSerializer.Serialize(fields,
+                new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }),
+            PreviewHtml = XlsxTemplate.PreviewHtml(bytes)
+        };
+        db.FormTemplateVersions.Add(ver);
+        await db.SaveChangesAsync();
+        tpl.CurrentVersionId = ver.Id;
+        await db.SaveChangesAsync();
     }
 
     /// <summary>

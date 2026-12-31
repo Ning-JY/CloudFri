@@ -264,7 +264,7 @@ public class FormTemplate
     public string SchemaJson { get; set; } = "{}";
     public int Sort { get; set; }
     public bool IsActive { get; set; } = true;
-    /// <summary>schema（内置字段配置）/ docx（上传 Word 占位符模板）/ design（在线设计表格模板）。</summary>
+    /// <summary>schema（内置字段配置）/ docx（上传 Word）/ xlsx（上传 Excel）/ design（在线设计表格模板）。</summary>
     public string Kind { get; set; } = "schema";
     /// <summary>docx/design 模板当前版本 Id（schema 模板为空）。</summary>
     public int? CurrentVersionId { get; set; }
@@ -279,8 +279,8 @@ public class FormTemplateVersion
     /// <summary>模板 docx 在存储区的落盘全路径。</summary>
     public string StoredPath { get; set; } = "";
     public string? OriginalFileName { get; set; }
-    /// <summary>字段配置 JSON：[{name,type,required,options,default,auto}]，type=text/textarea/date/number/select，
-    /// auto=user/department/today（自动带入当前用户姓名/部门/今天日期）。</summary>
+    /// <summary>字段配置 JSON：[{name,type,required,options,default,auto,calc}]，type=text/textarea/date/number/select/calc，
+    /// auto=user/department/today（自动带入）；calc={kind:sum,fields:[...]} 求和 / {kind:upper,field} 金额大写。</summary>
     public string FieldsJson { get; set; } = "[]";
     /// <summary>解析生成的预览 HTML（占位符为 span.ff[data-f]），上传时生成、随版本保存。</summary>
     public string PreviewHtml { get; set; } = "";

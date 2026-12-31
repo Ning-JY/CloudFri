@@ -19,7 +19,8 @@ public class FormService
     public record RecordReq(int TemplateId, Dictionary<string, JsonElement> Data, string? Status = null);
     public record RecordUpdateReq(Dictionary<string, JsonElement> Data, string? Status = null);
     public record FieldCfg(string Name, string Type = "text", bool Required = false,
-        List<string>? Options = null, string? Default = null, string? Auto = null);
+        List<string>? Options = null, string? Default = null, string? Auto = null,
+        FormCalc.CalcCfg? Calc = null);
     public record TemplateMetaReq(string Name, string? Code, string? Desc, int? Sort, List<FieldCfg>? Fields);
     public record DesignTemplateReq(int? TemplateId, string? Name, string? Code, string? Desc,
         string DesignJson, List<FieldCfg>? Fields);
@@ -37,8 +38,9 @@ public class FormService
             .ToDictionaryAsync(v => v.Id);
         // 旧版预览 HTML 格式还原不全（字体/行高等丢失）：按原模板文件重生成一次并落库
         var refreshed = false;
-        foreach (var v in versions.Values)
-            if (RefreshPreview(v)) refreshed = true;
+        foreach (var t in tpls)
+            if (t.CurrentVersionId is int cvid && versions.TryGetValue(cvid, out var cv)
+                && RefreshPreview(cv, t.Kind)) refreshed = true;
         if (refreshed) await _db.SaveChangesAsync();
         return tpls.Select(t =>
         {
@@ -54,44 +56,60 @@ public class FormService
     }
 
     // ---------- 模板管理（form:template） ----------
-    /// <summary>上传 docx 新建模板（templateId 为空）或给现有模板发新版本。返回 (模板Id, 错误)。</summary>
-    public async Task<(int? Id, string? Error)> UploadTemplateAsync(
+    /// <summary>上传 .docx/.xlsx 新建模板（templateId 为空）或给现有同类模板发新版本。返回 (模板Id, 错误, 提示)。</summary>
+    public async Task<(int? Id, string? Error, string? Note)> UploadTemplateAsync(
         int? templateId, string? name, string? code, string? desc, IFormFile file, int userId)
     {
         var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
-        if (ext == ".doc") return (null, "不支持 .doc 旧格式，请在 Word 中另存为 .docx 后再上传");
-        if (ext != ".docx") return (null, "只支持上传 .docx 模板文件");
-        if (file.Length == 0 || file.Length > 20 * 1024 * 1024) return (null, "模板文件为空或超过 20MB");
+        if (ext == ".doc") return (null, "不支持 .doc 旧格式，请在 Word 中另存为 .docx 后再上传", null);
+        if (ext == ".xls") return (null, "不支持 .xls 旧格式，请在 Excel 中另存为 .xlsx 后再上传", null);
+        if (ext is not (".docx" or ".xlsx")) return (null, "只支持上传 .docx / .xlsx 模板文件", null);
+        if (file.Length == 0 || file.Length > 20 * 1024 * 1024) return (null, "模板文件为空或超过 20MB", null);
+        var kind = ext == ".xlsx" ? "xlsx" : "docx";
 
         byte[] bytes;
         using (var ms = new MemoryStream()) { await file.CopyToAsync(ms); bytes = ms.ToArray(); }
         List<string> fieldNames;
         string preview;
+        string? note = null;
         try
         {
-            fieldNames = DocxTemplate.ExtractFields(bytes);
-            preview = DocxTemplate.PreviewHtml(bytes);
+            if (kind == "xlsx")
+            {
+                var parsed = XlsxTemplate.Parse(bytes);
+                fieldNames = parsed.Fields;
+                preview = parsed.PreviewHtml;
+                note = parsed.Note;
+            }
+            else
+            {
+                fieldNames = DocxTemplate.ExtractFields(bytes);
+                preview = DocxTemplate.PreviewHtml(bytes);
+            }
         }
-        catch { return (null, "无法解析该文件，请确认是有效的 .docx 且占位符为 {{字段名}} 格式"); }
-        if (fieldNames.Count == 0) return (null, "模板中没有找到 {{字段名}} 占位符，请在 Word 里把要填写处写成 {{字段名}}");
+        catch { return (null, $"无法解析该文件，请确认是有效的 {ext} 且占位符为 {{{{字段名}}}} 格式", null); }
+        if (fieldNames.Count == 0) return (null, "模板中没有找到 {{字段名}} 占位符，请把要填写处写成 {{字段名}}", null);
 
         FormTemplate tpl;
         if (templateId is int tid)
         {
             var found = await _db.FormTemplates.FindAsync(tid);
-            if (found == null) return (null, "模板不存在");
-            if (found.Kind != "docx") return (null, "内置模板不能上传改版，请新建 Word 模板");
+            if (found == null) return (null, "模板不存在", null);
+            if (found.Kind != kind)
+                return (null, found.Kind is "docx" or "xlsx"
+                    ? $"该模板是{(found.Kind == "xlsx" ? " Excel" : " Word")} 模板，改版请上传同类文件"
+                    : "内置/在线设计模板不能上传改版，请新建上传模板", null);
             tpl = found;
         }
         else
         {
-            if (string.IsNullOrWhiteSpace(name)) return (null, "请填写模板名称");
+            if (string.IsNullOrWhiteSpace(name)) return (null, "请填写模板名称", null);
             tpl = new FormTemplate
             {
-                Key = "docx-" + Guid.NewGuid().ToString("N")[..8],
+                Key = kind + "-" + Guid.NewGuid().ToString("N")[..8],
                 Name = name.Trim(),
                 Code = string.IsNullOrWhiteSpace(code) ? "LC" : code.Trim().ToUpperInvariant(),
-                Desc = desc, Kind = "docx", SchemaJson = "{}",
+                Desc = desc, Kind = kind, SchemaJson = "{}",
                 Sort = (await _db.FormTemplates.MaxAsync(x => (int?)x.Sort) ?? 0) + 1
             };
             _db.FormTemplates.Add(tpl);
@@ -123,7 +141,7 @@ public class FormService
         tpl.CurrentVersionId = ver.Id;
         tpl.IsActive = true;
         await _db.SaveChangesAsync();
-        return (tpl.Id, null);
+        return (tpl.Id, null, note);
     }
 
     /// <summary>改模板名称/编号/说明/排序与当前版字段配置（不发新版本；旧记录有快照不受影响）。</summary>
@@ -135,19 +153,12 @@ public class FormService
         if (!string.IsNullOrWhiteSpace(req.Code)) tpl.Code = req.Code.Trim().ToUpperInvariant();
         tpl.Desc = req.Desc;
         if (req.Sort is int s) tpl.Sort = s;
-        if (req.Fields != null && tpl.Kind is "docx" or "design" && tpl.CurrentVersionId is int vid)
+        if (req.Fields != null && tpl.Kind is "docx" or "design" or "xlsx" && tpl.CurrentVersionId is int vid)
         {
             var ver = await _db.FormTemplateVersions.FindAsync(vid);
             if (ver != null)
             {
-                var validTypes = new[] { "text", "textarea", "date", "number", "select" };
-                var validAuto = new[] { "user", "department", "today" };
-                var fields = req.Fields.Select(f => f with
-                {
-                    Type = validTypes.Contains(f.Type) ? f.Type : "text",
-                    Auto = f.Auto != null && validAuto.Contains(f.Auto) ? f.Auto : null,
-                    Options = f.Type == "select" ? (f.Options ?? new()).Where(o => !string.IsNullOrWhiteSpace(o)).ToList() : null
-                }).ToList();
+                var fields = NormalizeFields(req.Fields, req.Fields.Select(f => f.Name).ToList());
                 ver.FieldsJson = JsonSerializer.Serialize(fields, JsonOpts);
             }
         }
@@ -158,18 +169,33 @@ public class FormService
     private static List<FieldCfg> NormalizeFields(List<FieldCfg>? fields, List<string> fieldNames,
         List<FieldCfg>? prev = null)
     {
-        var validTypes = new[] { "text", "textarea", "date", "number", "select" };
+        var validTypes = new[] { "text", "textarea", "date", "number", "select", "calc" };
         var validAuto = new[] { "user", "department", "today" };
         var given = (fields ?? new()).GroupBy(f => f.Name).ToDictionary(g => g.Key, g => g.First());
         return fieldNames.Select(n =>
         {
             var f = given.TryGetValue(n, out var g) ? g
                 : prev?.FirstOrDefault(x => x.Name == n) ?? new FieldCfg(n);
+            var type = validTypes.Contains(f.Type) ? f.Type : "text";
+            // 计算字段：sum 求和指定字段 / upper 金额大写（引用字段须在模板字段内）
+            FormCalc.CalcCfg? calc = null;
+            if (type == "calc" && f.Calc != null)
+            {
+                if (f.Calc.Kind == "sum")
+                    calc = new FormCalc.CalcCfg("sum",
+                        (f.Calc.Fields ?? new()).Where(x => fieldNames.Contains(x) && x != n).ToList());
+                else if (f.Calc.Kind == "upper" && f.Calc.Field != null && fieldNames.Contains(f.Calc.Field))
+                    calc = new FormCalc.CalcCfg("upper", null, f.Calc.Field);
+                if (calc == null || (calc.Kind == "sum" && calc.Fields!.Count == 0)) type = "text";
+            }
+            else if (type == "calc") type = "text";
             return f with
             {
-                Type = validTypes.Contains(f.Type) ? f.Type : "text",
-                Auto = f.Auto != null && validAuto.Contains(f.Auto) ? f.Auto : null,
-                Options = f.Type == "select"
+                Type = type,
+                Calc = calc,
+                Required = type == "calc" ? false : f.Required,
+                Auto = type != "calc" && f.Auto != null && validAuto.Contains(f.Auto) ? f.Auto : null,
+                Options = type == "select"
                     ? (f.Options ?? new()).Where(o => !string.IsNullOrWhiteSpace(o)).ToList() : null
             };
         }).ToList();
@@ -281,7 +307,7 @@ public class FormService
         if (src == null) return null;
         var tpl = new FormTemplate
         {
-            Key = (src.Kind == "docx" ? "docx-" : src.Kind == "design" ? "design-" : "copy-") + Guid.NewGuid().ToString("N")[..8],
+            Key = (src.Kind is "docx" or "xlsx" or "design" ? src.Kind + "-" : "copy-") + Guid.NewGuid().ToString("N")[..8],
             Name = src.Name + "（副本）", Code = src.Code, Desc = src.Desc,
             SchemaJson = src.SchemaJson, Kind = src.Kind,
             Sort = (await _db.FormTemplates.MaxAsync(x => (int?)x.Sort) ?? 0) + 1
@@ -304,13 +330,14 @@ public class FormService
                 await _db.SaveChangesAsync();
             }
         }
-        if (src.Kind == "docx" && src.CurrentVersionId is int vid)
+        if (src.Kind is "docx" or "xlsx" && src.CurrentVersionId is int vid)
         {
             var sv = await _db.FormTemplateVersions.FindAsync(vid);
             if (sv != null && File.Exists(sv.StoredPath))
             {
                 await using var fs = File.OpenRead(sv.StoredPath);
-                var stored = await _storage.SaveAsync(fs, sv.OriginalFileName ?? "template.docx", "form-templates");
+                var stored = await _storage.SaveAsync(fs,
+                    sv.OriginalFileName ?? ("template" + (src.Kind == "xlsx" ? ".xlsx" : ".docx")), "form-templates");
                 var ver = new FormTemplateVersion
                 {
                     TemplateId = tpl.Id, Version = 1, StoredPath = stored,
@@ -358,12 +385,32 @@ public class FormService
 
     /// <summary>docx 版本预览若为旧版解析生成（缺当前版本标记，如没读 trHeight 行高），
     /// 按原文件重生成。返回是否刷新。解析升级时改 DocxTemplate.PreviewMarker 即全量刷新存量。</summary>
-    private static bool RefreshPreview(FormTemplateVersion v)
+    private static bool RefreshPreview(FormTemplateVersion v, string? kind = null)
     {
         if (string.IsNullOrEmpty(v.StoredPath) || !File.Exists(v.StoredPath)) return false;
-        if ((v.PreviewHtml ?? "").Contains(DocxTemplate.PreviewMarker)) return false;
-        try { v.PreviewHtml = DocxTemplate.PreviewHtml(File.ReadAllBytes(v.StoredPath)); return true; }
+        var isXlsx = kind == "xlsx" || v.StoredPath.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase)
+            || (v.OriginalFileName?.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase) ?? false);
+        var marker = isXlsx ? XlsxTemplate.PreviewMarker : DocxTemplate.PreviewMarker;
+        if ((v.PreviewHtml ?? "").Contains(marker)) return false;
+        try
+        {
+            var bytes = File.ReadAllBytes(v.StoredPath);
+            v.PreviewHtml = isXlsx ? XlsxTemplate.PreviewHtml(bytes) : DocxTemplate.PreviewHtml(bytes);
+            return true;
+        }
         catch { return false; }
+    }
+
+    /// <summary>按字段配置复算计算字段（求和/大写），写回 Data 字典（字符串值）。</summary>
+    private static Dictionary<string, JsonElement> ApplyCalc(
+        Dictionary<string, JsonElement> data, List<FieldCfg> fields)
+    {
+        if (!fields.Any(f => f.Type == "calc" && f.Calc != null)) return data;
+        var values = data.Keys.ToDictionary(k => k, k => DataValue(data, k));
+        FormCalc.Apply(fields.Select(f => (f.Name, f.Type == "calc" ? f.Calc : null)), values);
+        foreach (var f in fields.Where(f => f.Type == "calc"))
+            data[f.Name] = JsonSerializer.SerializeToElement(values.GetValueOrDefault(f.Name, ""));
+        return data;
     }
 
     /// <summary>记录详情（含快照，供查看/再次编辑/打印）；越权或不存在返回 null（404）。</summary>
@@ -373,19 +420,18 @@ public class FormService
         if (rec == null) return null;
         var tpl = await _db.FormTemplates.FindAsync(rec.TemplateId);
         // 旧记录快照预览同样格式不全：按其模板版本原文件重生成快照预览（只修格式还原，不改版式内容）
-        if (tpl?.Kind == "docx" && rec.TemplateVersionId is int vid
-            && !(rec.PreviewSnapshotHtml ?? "").Contains(DocxTemplate.PreviewMarker))
+        if (tpl?.Kind is "docx" or "xlsx" && rec.TemplateVersionId is int vid)
         {
-            var ver = await _db.FormTemplateVersions.FindAsync(vid);
-            if (ver != null && RefreshPreview(ver))
+            var marker = tpl.Kind == "xlsx" ? XlsxTemplate.PreviewMarker : DocxTemplate.PreviewMarker;
+            if (!(rec.PreviewSnapshotHtml ?? "").Contains(marker))
             {
-                rec.PreviewSnapshotHtml = ver.PreviewHtml;
-                await _db.SaveChangesAsync();
-            }
-            else if (ver != null && (ver.PreviewHtml ?? "").Contains(DocxTemplate.PreviewMarker))
-            {
-                rec.PreviewSnapshotHtml = ver.PreviewHtml;
-                await _db.SaveChangesAsync();
+                var ver = await _db.FormTemplateVersions.FindAsync(vid);
+                if (ver != null && (RefreshPreview(ver, tpl.Kind)
+                    || (ver.PreviewHtml ?? "").Contains(marker)))
+                {
+                    rec.PreviewSnapshotHtml = ver.PreviewHtml;
+                    await _db.SaveChangesAsync();
+                }
             }
         }
         return new
@@ -444,11 +490,12 @@ public class FormService
         }
 
         FormTemplateVersion? ver = null;
-        if (tpl.Kind is "docx" or "design" && tpl.CurrentVersionId is int vid)
+        if (tpl.Kind is "docx" or "design" or "xlsx" && tpl.CurrentVersionId is int vid)
         {
             ver = await _db.FormTemplateVersions.FindAsync(vid);
-            if (ver != null && RefreshPreview(ver)) await _db.SaveChangesAsync();
+            if (ver != null && RefreshPreview(ver, tpl.Kind)) await _db.SaveChangesAsync();
         }
+        var data = ver != null ? ApplyCalc(req.Data, ParseFields(ver.FieldsJson)) : req.Data;
 
         var year = DateTime.Now.Year;
         var prefix = $"{tpl.Code}-{year}-";
@@ -459,7 +506,7 @@ public class FormService
             {
                 TemplateId = tpl.Id,
                 No = prefix + (await NextRecordSeqAsync(prefix)).ToString("D3"),
-                DataJson = JsonSerializer.Serialize(req.Data),
+                DataJson = JsonSerializer.Serialize(data),
                 FilledByName = filledBy,
                 CreatedByUserId = userId,
                 DepartmentId = deptId,
@@ -481,7 +528,8 @@ public class FormService
     {
         var rec = await VisibleRecordAsync(id);
         if (rec == null) return null;
-        rec.DataJson = JsonSerializer.Serialize(req.Data);
+        rec.DataJson = JsonSerializer.Serialize(
+            ApplyCalc(req.Data, ParseFields(rec.FieldsSnapshotJson)));
         rec.UpdatedAt = DateTime.Now;
         if (req.Status != null) rec.Status = req.Status == "草稿" ? "草稿" : "已保存";
         var tpl = await _db.FormTemplates.FindAsync(rec.TemplateId);
@@ -504,7 +552,8 @@ public class FormService
         return rec;
     }
 
-    /// <summary>下载填充后的 docx：用记录绑定的模板版本文件替换占位符，版式与原模板一致。</summary>
+    /// <summary>下载填充后的文件：docx/xlsx 用记录绑定的模板版本文件替换占位符，版式与原模板一致；
+    /// 在线设计版按设计快照生成 docx。</summary>
     public async Task<(byte[]? Bytes, string? FileName, string? Error)> DownloadDocxAsync(int id)
     {
         var rec = await VisibleRecordAsync(id);
@@ -516,10 +565,20 @@ public class FormService
         if (!string.IsNullOrWhiteSpace(rec.DesignSnapshotJson))
             return (FormDesign.GenerateDocx(rec.DesignSnapshotJson, values),
                 $"{rec.No}-{tpl?.Name ?? "流程表单"}.docx", null);
-        if (rec.TemplateVersionId is not int vid) return (null, null, "该记录不是 Word 模板填写的");
+        if (rec.TemplateVersionId is not int vid) return (null, null, "该记录不是上传模板填写的");
         var ver = await _db.FormTemplateVersions.FindAsync(vid);
         if (ver == null || !File.Exists(ver.StoredPath)) return (null, null, "模板文件已丢失，无法下载");
-        var bytes = DocxTemplate.Fill(await File.ReadAllBytesAsync(ver.StoredPath), values);
+        var fileBytes = await File.ReadAllBytesAsync(ver.StoredPath);
+        if (tpl?.Kind == "xlsx")
+        {
+            // 下载前按快照字段复算计算字段，保证合计/大写与明细一致
+            var fields = ParseFields(rec.FieldsSnapshotJson);
+            FormCalc.Apply(fields.Select(f => (f.Name, f.Type == "calc" ? f.Calc : null)), values);
+            var types = fields.ToDictionary(f => f.Name, f => f.Type);
+            return (XlsxTemplate.Fill(fileBytes, values, types),
+                $"{rec.No}-{tpl.Name}.xlsx", null);
+        }
+        var bytes = DocxTemplate.Fill(fileBytes, values);
         return (bytes, $"{rec.No}-{tpl?.Name ?? "流程表单"}.docx", null);
     }
 
