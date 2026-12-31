@@ -33,7 +33,7 @@ export function parseDesign(json) {
 
 export function blankCell(kind = 'blank') {
   return { kind, text: '', field: '', colspan: 1, rowspan: 1, hidden: false,
-    align: 'left', bold: false, italic: false, font: '', fontSize: 0, bg: '' }
+    align: 'left', valign: 'top', bold: false, italic: false, font: '', fontSize: 0, bg: '' }
 }
 
 export function blankBlock(type) {
@@ -143,7 +143,8 @@ function tableHtml(b, design, data, opts, bi) {
       if (c.hidden) return
       const sel = opts.selected && opts.selected.block === bi && opts.selected.r === r && opts.selected.c === ci
       const styles = [
-        'border:1px solid #666', `padding:${b.cellPadding}px 12px`, 'vertical-align:top',
+        'border:1px solid #666', `padding:${b.cellPadding}px 12px`,
+        `vertical-align:${c.valign === 'center' ? 'middle' : c.valign === 'bottom' ? 'bottom' : 'top'}`,
         'word-break:break-all', `text-align:${c.align || 'left'}`
       ]
       if (row.height) styles.push(`height:${row.height}px`)

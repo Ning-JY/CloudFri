@@ -305,12 +305,14 @@ body {
 .ftab td.lb { width: 120px; background: #f2f6f3; font-weight: 600; white-space: nowrap; }
 .ftab .opinion { min-height: 84px; }
 .ftab .signline { margin-top: 40px; text-align: right; color: #98a29b; font-size: 12px; }
-/* Word 模板预览（docx 解析 HTML，近似正式版式） */
-.docx-paper { color: #222; font-size: 14px; line-height: 1.7; }
-.docx-paper p { margin: 4px 0; }
-.docx-paper table.dtab { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14px; margin: 8px 0; }
-.docx-paper table.dtab td { border: 1px solid #9aa5a0; padding: 9px 12px; vertical-align: top; line-height: 1.7; word-break: break-all; }
-.docx-paper .ffe { color: #b9c2dc; }
+/* Word 模板预览（docx 解析 HTML，内联样式还原原版式；dpage 带原页面边距） */
+.docx-paper { color: #000; font-size: 14px; line-height: 1.2; padding: 0; overflow: hidden; }
+.paper:has(> .dpage) { padding: 0; overflow: hidden; }
+.dpage { background: #fff; color: #000; }
+.dpage p { margin: 0; }
+.dpage table.dtab { border-collapse: collapse; table-layout: fixed; }
+.dpage table.dtab td { word-break: break-all; overflow: hidden; }
+.docx-paper .ffe { color: #b9c2dc; white-space: nowrap; } /* 空占位灰字不换行撑高行高 */
 .docx-paper .ffv { color: #1d3fae; font-weight: 600; }
 .tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
 .tpl-card { border: 1px solid var(--line); border-radius: 14px; padding: 16px; background: #fbfcfb; text-align: left; width: 100%; cursor: pointer; font: inherit; }

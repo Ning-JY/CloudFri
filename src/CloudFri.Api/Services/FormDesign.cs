@@ -212,7 +212,8 @@ public static class FormDesign
                     if (bg.Length == 6)
                         tcPr.Add(new XElement(W + "shd", new XAttribute(W + "val", "clear"),
                             new XAttribute(W + "color", "auto"), new XAttribute(W + "fill", bg.ToUpperInvariant())));
-                    tcPr.Add(new XElement(W + "vAlign", new XAttribute(W + "val", "top")));
+                    tcPr.Add(new XElement(W + "vAlign", new XAttribute(W + "val",
+                        Str(cell, "valign", "top") switch { "center" => "center", "bottom" => "bottom", _ => "top" })));
                     var tc = new XElement(W + "tc", tcPr);
                     if (!Bool(cell, "hidden"))
                     {
@@ -367,6 +368,12 @@ public static class FormDesign
             return (font, size, bold, italic, align);
         }
 
+        double ParaSpacingPx(XElement p, string side, double def)
+        {
+            var v = p.Element(W + "pPr")?.Element(W + "spacing")?.Attribute(W + side)?.Value;
+            return int.TryParse(v, out var tw) ? Math.Round(tw / 15.0) : def;
+        }
+
         Dictionary<string, object?> TableBlock(XElement tbl)
         {
             var grid = tbl.Element(W + "tblGrid")?.Elements(W + "gridCol")
@@ -417,12 +424,14 @@ public static class FormDesign
                     var fields = Placeholder.Matches(text).Select(m => m.Groups[1].Value.Trim()).ToList();
                     var st = paras.Count > 0 ? ParaStyle(paras[0]) : ("", 0, false, false, "left");
                     var fill = tcPr?.Element(W + "shd")?.Attribute(W + "fill")?.Value;
+                    var vAlign = tcPr?.Element(W + "vAlign")?.Attribute(W + "val")?.Value;
                     var cell = new Dictionary<string, object?>
                     {
                         ["kind"] = fields.Count > 0 ? "field" : (text.Length > 0 ? "label" : "blank"),
                         ["text"] = fields.Count == 1 && Placeholder.Replace(text, "").Trim().Length == 0 ? "" : text,
                         ["colspan"] = gridSpan, ["rowspan"] = rowspan, ["hidden"] = false,
-                        ["align"] = st.Align, ["bold"] = st.Bold, ["italic"] = st.Italic,
+                        ["align"] = st.Align, ["valign"] = vAlign is "center" or "bottom" ? vAlign : "top",
+                        ["bold"] = st.Bold, ["italic"] = st.Italic,
                         ["font"] = st.Font, ["fontSize"] = st.Size
                     };
                     if (fields.Count > 0) cell["field"] = fields[0];
@@ -430,7 +439,12 @@ public static class FormDesign
                     cellsOut.Add(cell);
                     col += gridSpan;
                 }
-                rowsOut.Add(new Dictionary<string, object?> { ["height"] = 0, ["cells"] = cellsOut });
+                // 行高：签名区多行高度靠 trHeight atLeast，不带过去复制版同样塌成一行
+                var trH = trs[ri].Element(W + "trPr")?.Element(W + "trHeight");
+                var trHVal = int.TryParse(trH?.Attribute(W + "val")?.Value, out var thv) ? thv : 0;
+                var rowHeight = trHVal > 0 && trH?.Attribute(W + "hRule")?.Value != "auto"
+                    ? Math.Round(trHVal / 15.0) : 0;
+                rowsOut.Add(new Dictionary<string, object?> { ["height"] = rowHeight, ["cells"] = cellsOut });
             }
             return new Dictionary<string, object?>
             { ["type"] = "table", ["colWidths"] = colWidths, ["cellPadding"] = 9, ["rows"] = rowsOut };
@@ -453,7 +467,8 @@ public static class FormDesign
                     ["type"] = isHeading ? "heading" : "text", ["text"] = t,
                     ["font"] = st.Font, ["fontSize"] = st.Size > 0 ? st.Size : 14,
                     ["bold"] = st.Bold || isHeading, ["italic"] = st.Italic, ["align"] = st.Align,
-                    ["marginTop"] = seenTable ? 8 : 0, ["marginBottom"] = isHeading ? 6 : 4
+                    ["marginTop"] = ParaSpacingPx(el, "before", seenTable ? 8 : 0),
+                    ["marginBottom"] = ParaSpacingPx(el, "after", isHeading ? 6 : 4)
                 });
             }
         }

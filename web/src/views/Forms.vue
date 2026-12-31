@@ -185,12 +185,17 @@ h2{text-align:center;font-size:20px;margin:0 0 4px}h4{text-align:center;font-siz
 table.dtab,.ftab{width:100%;border-collapse:collapse;font-size:14px;table-layout:fixed}
 table.dtab td,.ftab td{border:1px solid #666;padding:9px 12px;vertical-align:top;line-height:1.7;word-break:break-all}
 .ftab td.lb{width:120px;background:#f2f2f2;font-weight:600}.signline{margin-top:44px;text-align:right;color:#999;font-size:12px}
-.ffe{color:#bbb}.ffv{color:#222}`
+.ffe{color:#bbb}.ffv{color:#222}
+.dpage{color:#000}.dpage p{margin:0}.dpage table.dtab{border-collapse:collapse;table-layout:fixed}
+.dpage table.dtab td{word-break:break-all;overflow:hidden;-webkit-print-color-adjust:exact;print-color-adjust:exact}`
 
 function printHtml(title, html) {
   const w = window.open('', '_blank')
   if (!w) { message.warning('浏览器拦截了打印窗口'); return }
-  w.document.write(`<html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${PRINT_CSS}</style></head><body>${html}</body></html>`)
+  const css = html.includes('class="dpage"')
+    ? PRINT_CSS.replace('@page{size:A4;margin:18mm 16mm}', '@page{size:A4;margin:0}body{margin:0}')
+    : PRINT_CSS
+  w.document.write(`<html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${css}</style></head><body>${html}</body></html>`)
   w.document.close(); w.focus(); w.print()
 }
 async function printRecord(r) {
@@ -382,7 +387,7 @@ const AUTO_OPTS = [
     <!-- 填写 / 查看 -->
     <n-modal :mask-closable="false" v-model:show="showForm" preset="card"
       :title="curTpl ? curTpl.name + (mode === 'view' ? ' · 查看' : curRecord ? ' · 编辑' : ' · 填写') : '表单'"
-      :style="['docx','design'].includes(curTpl?.kind) ? 'width:1180px;max-width:96vw;border-radius:16px' : 'width:680px;border-radius:16px'">
+      :style="['docx','design'].includes(curTpl?.kind) ? 'width:1280px;max-width:97vw;border-radius:16px' : 'width:680px;border-radius:16px'">
       <div v-if="['docx','design'].includes(curTpl?.kind)" :class="mode === 'fill' ? 'fill-split' : 'view-wrap'">
         <div v-if="mode === 'fill'" class="fill-form">
           <n-form label-placement="top">
@@ -495,7 +500,7 @@ const AUTO_OPTS = [
 </template>
 
 <style scoped>
-.fill-split { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 18px; align-items: start; }
+.fill-split { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 18px; align-items: start; }
 .fill-form { max-height: 68vh; overflow: auto; padding-right: 4px; }
 .fill-preview { max-height: 68vh; overflow: auto; min-width: 0; }
 .fill-preview .paper { max-width: 820px; margin: 0 auto; }

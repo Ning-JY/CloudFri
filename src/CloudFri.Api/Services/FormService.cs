@@ -35,7 +35,7 @@ public class FormService
         var versionIds = tpls.Where(t => t.CurrentVersionId != null).Select(t => t.CurrentVersionId!.Value).ToList();
         var versions = await _db.FormTemplateVersions.Where(v => versionIds.Contains(v.Id))
             .ToDictionaryAsync(v => v.Id);
-        // 旧版预览 HTML 没带 run 级字体（备注黑体等丢失）：按原模板文件重生成一次并落库
+        // 旧版预览 HTML 格式还原不全（字体/行高等丢失）：按原模板文件重生成一次并落库
         var refreshed = false;
         foreach (var v in versions.Values)
             if (RefreshPreview(v)) refreshed = true;
@@ -356,11 +356,12 @@ public class FormService
         return new { rows, total };
     }
 
-    /// <summary>docx 版本预览若为旧版生成（无 font-family），按原文件重生成。返回是否刷新。</summary>
+    /// <summary>docx 版本预览若为旧版解析生成（缺当前版本标记，如没读 trHeight 行高），
+    /// 按原文件重生成。返回是否刷新。解析升级时改 DocxTemplate.PreviewMarker 即全量刷新存量。</summary>
     private static bool RefreshPreview(FormTemplateVersion v)
     {
         if (string.IsNullOrEmpty(v.StoredPath) || !File.Exists(v.StoredPath)) return false;
-        if ((v.PreviewHtml ?? "").Contains("font-family")) return false;
+        if ((v.PreviewHtml ?? "").Contains(DocxTemplate.PreviewMarker)) return false;
         try { v.PreviewHtml = DocxTemplate.PreviewHtml(File.ReadAllBytes(v.StoredPath)); return true; }
         catch { return false; }
     }
@@ -371,12 +372,17 @@ public class FormService
         var rec = await VisibleRecordAsync(id);
         if (rec == null) return null;
         var tpl = await _db.FormTemplates.FindAsync(rec.TemplateId);
-        // 旧记录快照预览同样丢字体：按其模板版本原文件重生成快照预览（只修格式还原，不改版式内容）
+        // 旧记录快照预览同样格式不全：按其模板版本原文件重生成快照预览（只修格式还原，不改版式内容）
         if (tpl?.Kind == "docx" && rec.TemplateVersionId is int vid
-            && !(rec.PreviewSnapshotHtml ?? "").Contains("font-family"))
+            && !(rec.PreviewSnapshotHtml ?? "").Contains(DocxTemplate.PreviewMarker))
         {
             var ver = await _db.FormTemplateVersions.FindAsync(vid);
             if (ver != null && RefreshPreview(ver))
+            {
+                rec.PreviewSnapshotHtml = ver.PreviewHtml;
+                await _db.SaveChangesAsync();
+            }
+            else if (ver != null && (ver.PreviewHtml ?? "").Contains(DocxTemplate.PreviewMarker))
             {
                 rec.PreviewSnapshotHtml = ver.PreviewHtml;
                 await _db.SaveChangesAsync();
@@ -439,7 +445,10 @@ public class FormService
 
         FormTemplateVersion? ver = null;
         if (tpl.Kind is "docx" or "design" && tpl.CurrentVersionId is int vid)
+        {
             ver = await _db.FormTemplateVersions.FindAsync(vid);
+            if (ver != null && RefreshPreview(ver)) await _db.SaveChangesAsync();
+        }
 
         var year = DateTime.Now.Year;
         var prefix = $"{tpl.Code}-{year}-";
